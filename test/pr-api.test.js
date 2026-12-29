@@ -45,7 +45,7 @@ test('remote parsing: host and project from https, ssh and scp forms (self-hoste
   assert.equal(repoPath('https://bitbucket.org/acme/app/'), 'acme/app')
 })
 
-test('GitLab API: push, then POST a Draft MR with PRIVATE-TOKEN; returns web_url; token never leaks', async () => {
+test('GitLab API: push, then POST a Draft MR with a Bearer token; returns web_url; token never leaks', async () => {
   const { job, exec, execCalls, def } = setup('git@gitlab.example.com:grupo/sub/app.git')
   const api = 'https://gitlab.example.com/api/v4/projects/grupo%2Fsub%2Fapp/merge_requests'
   const f = fakeFetch([['GET', api, 200, []], ['POST', api, 201, { web_url: 'https://gitlab.example.com/grupo/sub/app/-/merge_requests/3' }]])
@@ -56,7 +56,7 @@ test('GitLab API: push, then POST a Draft MR with PRIVATE-TOKEN; returns web_url
   assert.equal(f.calls[0].url, `${api}?state=opened&source_branch=factory%2Fx`)
   const post = f.calls[1]
   assert.equal(post.method, 'POST')
-  assert.equal(post.headers['PRIVATE-TOKEN'], TOKEN)
+  assert.equal(post.headers.Authorization, `Bearer ${TOKEN}`)
   assert.ok(post.signal instanceof AbortSignal, 'fetch has a timeout')
   assert.deepEqual({ ...post.body, description: undefined }, { source_branch: 'factory/x', target_branch: 'main', title: 'Draft: Fix sum', description: undefined, remove_source_branch: false })
   assert.match(post.body.description, /decisão/)

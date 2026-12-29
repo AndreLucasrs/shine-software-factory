@@ -132,7 +132,9 @@ function prUrlFrom(provider, stdout) {
 
 export function apiCredentials(provider, env = process.env) {
   if (provider === 'gitlab') {
-    if (env.GITLAB_TOKEN) return { headers: { 'PRIVATE-TOKEN': env.GITLAB_TOKEN }, secrets: [env.GITLAB_TOKEN] }
+    // Bearer serve para token pessoal (glpat-…) e para o token OAuth do `glab auth login`;
+    // PRIVATE-TOKEN só aceita o pessoal (conferido no gitlab.com).
+    if (env.GITLAB_TOKEN) return { headers: { Authorization: `Bearer ${env.GITLAB_TOKEN}` }, secrets: [env.GITLAB_TOKEN] }
     if (env.CI_JOB_TOKEN) return { headers: { 'JOB-TOKEN': env.CI_JOB_TOKEN }, secrets: [env.CI_JOB_TOKEN] }
   }
   if (provider === 'bitbucket') {

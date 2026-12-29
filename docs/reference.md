@@ -168,7 +168,7 @@ An open PR for the branch is returned instead of a new one.
 
 | Gap | State |
 |---|---|
-| PRs and card comments on GitLab, Azure DevOps, Bitbucket, Jira | covered by tests only (fake CLIs and a fake `fetch`); no real run yet. GitHub was checked for real |
+| PRs and card comments on Azure DevOps, Bitbucket, Jira | covered by tests only (fake CLIs and a fake `fetch`); no real run yet. GitHub and GitLab (draft MR through the API, reused on a second call) were checked for real |
 | Orca JSON field names | undocumented by Orca; confirmed against Orca 1.4.326. A rename only touches `src/orca-adapter.js`, covered by `test/orca-contract.test.js` |
 | Runtime | needs Orca (the app running) and Node 24 |
 
