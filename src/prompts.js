@@ -1,6 +1,7 @@
 // Builds each Task spec: role prompt + job context + output contract. The spec is English (the
 // canonical base); job.lang only says which language the agent writes the artifact in.
-// The spec is what the Orca worker receives (Orca adds the preamble with worker_done).
+// The spec is what the Orca worker receives (Orca adds the preamble with worker_done). With the local
+// engine the agent CLI is pointed at this file and the stage ends when it exits.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { titleOf } from './i18n.js'
@@ -56,7 +57,7 @@ export function languageName(code) {
   return { code: canon, native: names(canon), en: names('en') }
 }
 
-export function buildWorkerSpec({ def, job, stage, roleId, round, maxRounds, artifactAbs, feedback, extra }) {
+export function buildWorkerSpec({ def, job, stage, roleId, round, maxRounds, artifactAbs, feedback, extra, engine = 'orca' }) {
   const role = def.roles[roleId]
   const reads = expandReads(job.jobDir, stage.reads, round).filter((f) => existsSync(f))
   const title = `${def.id}/${job.id}: ${titleOf(stage)}${roleId !== stage.role ? ` (${roleId})` : ''}${round ? ` r${round}` : ''}`
@@ -127,10 +128,14 @@ export function buildWorkerSpec({ def, job, stage, roleId, round, maxRounds, art
     `1. Write the artifact at: ${artifactAbs}`,
     `2. Include a \`VERDICT: <value>\` line outside any code block, with one of these values: ${verdict.values.join(', ')}.`,
     ...(stage.fields?.length ? [`3. Also include the lines: ${stage.fields.map((f) => `\`${f}: ...\``).join(', ')}.`] : []),
-    `${stage.fields?.length ? 4 : 3}. When you finish, send \`worker_done\` as the Orca preamble says, with \`--outcome succeeded\` even if the verdict is negative. ` +
-      'Use `--outcome failed` only if you could not do the work (no access, broken tool).',
+    engine === 'local'
+      ? `${stage.fields?.length ? 4 : 3}. When you finish, exit.`
+      : `${stage.fields?.length ? 4 : 3}. When you finish, send \`worker_done\` as the Orca preamble says, with \`--outcome succeeded\` even if the verdict is negative. ` +
+        'Use `--outcome failed` only if you could not do the work (no access, broken tool).',
     '',
-    `The engine reads the artifact (${relative(job.jobDir, artifactAbs)}); the worker_done text is only a summary.`,
+    engine === 'local'
+      ? `The engine reads the artifact (${relative(job.jobDir, artifactAbs)}).`
+      : `The engine reads the artifact (${relative(job.jobDir, artifactAbs)}); the worker_done text is only a summary.`,
   )
   return { title, text: lines.join('\n') + '\n' }
 }

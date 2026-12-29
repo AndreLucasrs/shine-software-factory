@@ -2,7 +2,7 @@
 
 English | [Português](README.pt-BR.md) · [Install](#install) · [Use](#use) · [Use cases](#use-cases) · [Agents](#agents) · [Reference](docs/reference.md) · [Job states](docs/reference.md#job-states) · [Safeguards](docs/reference.md#safeguards)
 
-**A card goes in, a draft PR comes out.** Agents do each step inside [Orca](https://github.com/stablyai/orca), a script from your base branch decides if the code passes, and you only step in when a decision is needed.
+**A card goes in, a draft PR comes out.** Agents do each step inside [Orca](https://github.com/stablyai/orca) or straight from a terminal or CI, a script from your base branch decides if the code passes, and you only step in when a decision is needed.
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,7 @@ flowchart LR
 | | |
 |---|---|
 | **Any agent** | Claude, Codex, Copilot, Cursor, Antigravity, OpenCode, Pi… one per role |
+| **Orca or standalone** | runs on Orca's orchestration, or anywhere with `--engine local` (each agent's CLI, headless) |
 | **Safe by default** | the gate comes from the base branch; reviewers can't edit; bugfix tests must fail before the fix |
 | **You stay in control** | the job stops and asks when the approver is unsure |
 | **Any language** | CLI and artifacts in pt, en, es, de, fr, zh, ja (artifacts in any language with `--lang`) |
@@ -32,16 +33,19 @@ npm install -g github:AndreLucasrs/shine-software-factory
 npm install -g github:AndreLucasrs/delivery-lens   # optional: visual report
 ```
 
-Needs Node 24 and Orca with orchestration on (Settings → Experimental).
+Needs Node 24. On Orca: orchestration on (Settings → Experimental). Without Orca: the agents' CLIs ([engines](docs/reference.md#engines)).
 
 ## Use
 
 ```bash
 factory init .                                   # once per repo, then commit factory/
 factory run --type feature --card card.md        # in an Orca terminal
+factory run --engine local --type feature --card card.md   # any terminal or CI
 factory run --type sustentacao --card bug.md     # bugfix flow
 factory resume <job> --answer approve            # when it asks you
 ```
+
+> The local engine runs agents without approval prompts; prefer CI or a container. See [Engines](docs/reference.md#engines).
 
 Follow it on Orca's agent kanban or in the [Orca panel](https://github.com/AndreLucasrs/orca-software-factory-plugin) ([use cases](#use-cases)).
 
@@ -79,7 +83,7 @@ pi --skill path/to/skill --model <provider/id>
 |---|---|
 | **Agents Orca launches** | `claude`, `codex`, `copilot`, `cursor`, `antigravity`, `opencode`, `opencode2`, `pi`, `dsh` (DeepSeek), `kiro`, `zcode`, `muse`… one per role: `--agent builder=codex` |
 | **Other models** | Kimi, Qwen, DeepSeek, Gemini, GLM… through opencode or pi: `--agent reviewer-code=opencode:<provider/model>`, `--agent builder=pi:<provider/id>` |
-| **Needs** | Orca with orchestration on. [delivery-lens](https://github.com/AndreLucasrs/delivery-lens) does not: it works with any agent that can run commands. |
+| **Needs** | Orca with orchestration on, or `--engine local` with the agents' CLIs. [delivery-lens](https://github.com/AndreLucasrs/delivery-lens) does not: it works with any agent that can run commands. |
 
 ## More
 

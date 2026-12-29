@@ -2,7 +2,7 @@
 
 [English](README.md) | Português · [Instalação](#instalação) · [Uso](#uso) · [Casos de uso](#casos-de-uso) · [Agentes](#agentes) · [Referência](docs/reference.md) · [Estados do job](docs/reference.md#job-states) · [Proteções](docs/reference.md#safeguards)
 
-**Entra um card, sai uma PR em rascunho.** Agentes fazem cada etapa dentro do [Orca](https://github.com/stablyai/orca), um script do seu branch base decide se o código passa, e você só entra quando é preciso decidir.
+**Entra um card, sai uma PR em rascunho.** Agentes fazem cada etapa dentro do [Orca](https://github.com/stablyai/orca) ou direto de um terminal ou CI, um script do seu branch base decide se o código passa, e você só entra quando é preciso decidir.
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,7 @@ flowchart LR
 | | |
 |---|---|
 | **Qualquer agente** | Claude, Codex, Copilot, Cursor, Antigravity, OpenCode, Pi… um por papel |
+| **Orca ou sozinho** | roda na orquestração do Orca, ou em qualquer lugar com `--engine local` (o CLI de cada agente, headless) |
 | **Seguro por padrão** | o gate vem do branch base; revisor não edita; em bugfix o teste tem que falhar antes da correção |
 | **Você no controle** | o job para e pergunta quando o aprovador fica em dúvida |
 | **Qualquer idioma** | CLI e artefatos em pt, en, es, de, fr, zh, ja (artefatos em qualquer idioma com `--lang`) |
@@ -32,16 +33,19 @@ npm install -g github:AndreLucasrs/shine-software-factory
 npm install -g github:AndreLucasrs/delivery-lens   # opcional: relatório visual
 ```
 
-Precisa de Node 24 e do Orca com a orquestração ligada (Settings → Experimental).
+Precisa de Node 24. No Orca: orquestração ligada (Settings → Experimental). Sem Orca: os CLIs dos agentes ([motores](docs/reference.md#engines)).
 
 ## Uso
 
 ```bash
 factory init .                                   # uma vez por repo, depois commit de factory/
 factory run --type feature --card card.md        # num terminal do Orca
+factory run --engine local --type feature --card card.md   # qualquer terminal ou CI
 factory run --type sustentacao --card bug.md     # fluxo de bugfix
 factory resume <job> --answer approve            # quando ele te perguntar
 ```
+
+> O motor local roda os agentes sem pedir aprovação a cada comando; prefira CI ou um container. Veja [Engines](docs/reference.md#engines).
 
 Acompanhe no kanban de agentes do Orca ou no [painel do Orca](https://github.com/AndreLucasrs/orca-software-factory-plugin) ([casos de uso](#casos-de-uso)).
 
@@ -79,7 +83,7 @@ pi --skill caminho/da/skill --model <provedor/id>
 |---|---|
 | **Agentes que o Orca abre** | `claude`, `codex`, `copilot`, `cursor`, `antigravity`, `opencode`, `opencode2`, `pi`, `dsh` (DeepSeek), `kiro`, `zcode`, `muse`… um por papel: `--agent builder=codex` |
 | **Outros modelos** | Kimi, Qwen, DeepSeek, Gemini, GLM… pelo opencode ou pelo pi: `--agent reviewer-code=opencode:<provedor/modelo>`, `--agent builder=pi:<provedor/id>` |
-| **Precisa de** | Orca com a orquestração ligada. O [delivery-lens](https://github.com/AndreLucasrs/delivery-lens) não precisa: funciona com qualquer agente que rode comandos. |
+| **Precisa de** | Orca com a orquestração ligada, ou `--engine local` com os CLIs dos agentes. O [delivery-lens](https://github.com/AndreLucasrs/delivery-lens) não precisa: funciona com qualquer agente que rode comandos. |
 
 ## Mais
 

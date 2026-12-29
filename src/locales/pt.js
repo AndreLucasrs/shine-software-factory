@@ -9,17 +9,21 @@ Uso:
       Dry run: mostra a Run, as Tasks e os comandos do Orca que o run emitiria.
   factory run --type <tipo> --card <texto|arquivo> [--repo <dir>] [--id <id>] [--base <branch>]
               [--agent papel=id[:modelo]]... [--lang <código>] [--tracker noop|gh:<n>[@owner/repo]|gl:<n>[@grupo/projeto]|az:<id>|jira:<CHAVE-1>] [--open-pr]
-      Roda o job sobre o Orca (precisa do Orca aberto e da orquestração ligada em Settings → Experimental).
+      Roda o job. Motor orca: precisa do Orca aberto e da orquestração ligada (Settings → Experimental).
       --lang define o idioma dos artefatos; sem ele (e sem FACTORY_LANG), vale o idioma da interface.
   factory resume <job> [--repo <dir>] [--answer <opção>] [--info <texto> | --info-file <arquivo>] [--force]
       Retoma um job parado: needs_info/not_reproduced com --info; escalated com --answer (ou a resposta
       dada no decision gate do Orca); failed recomeça da etapa que falhou; --force retoma um job "running"
-      cujo processo morreu. Como o run, precisa rodar num terminal ou chat do Orca.
+      cujo processo morreu. Com o motor orca, rode num terminal ou chat do Orca, como o run.
   factory report <job> [--repo <dir>]
       Refaz o relatório (delivery-lens e narrador) de um job que já terminou.
   factory status <job> [--repo <dir>] [--json] [--no-orca]
   factory list [--repo <dir>] [--json]
       Lista os tipos de fábrica e os jobs do repo.
+
+Motor (plan, run, resume, report): --engine orca|local ou FACTORY_ENGINE. Padrão: orca num terminal ou
+chat do Orca (ORCA_TERMINAL_HANDLE); fora dele, local: sem Orca, o CLI de cada agente roda headless na worktree
+do job (comandos em factory/agents.json ou FACTORY_AGENT_<ID>). resume e report usam o motor do job.
 
 Todo comando aceita --ui-lang <código> (pt, en, es, de, fr, zh, ja) para as mensagens do CLI. Sem ele:
 FACTORY_UI_LANG, depois LC_ALL, LC_MESSAGES e LANG; senão inglês.
@@ -247,4 +251,19 @@ Tipos embutidos: feature, sustentacao. Fábricas do repo em <repo>/factory/facto
   'plan.artifacts': 'Artefatos: {dir}/',
   'plan.roles': 'Papéis:',
   'plan.parallel': '(em paralelo)',
+
+  'status.engine': "Motor: {engine}",
+  'err.badEngine': "motor inválido \"{engine}\": use orca ou local (--engine ou FACTORY_ENGINE)",
+  'plan.noteWaitLocal': "espera o processo do agente sair: 0 → completed, qualquer outro → failed; saída em .tasks/{log}",
+  'plan.escalateLocal': "Se ESCALATE (ou rodadas esgotadas): o job para em escalated; responda com factory resume {id} --answer <{options}>",
+  'agents.unknown': "o agente \"{agent}\" (papel {role}) não tem comando headless para o motor local. Conhecidos: {known}. Adicione um em factory/agents.json, ex.: {example}, ou defina {env}; ou escolha outro agente com --agent {role}=<agente>",
+  'agents.notFound': "agente \"{agent}\" (papel {role}): \"{bin}\" não está no PATH. Instale, escolha outro agente com --agent {role}=<agente> ou aponte {env} (ou factory/agents.json) para outro comando",
+  'agents.badFile': "{file} inválido: {error}",
+  'agents.noPrompt': "o comando do agente \"{agent}\" ({source}) precisa conter {placeholder}",
+  'agents.badTemplate': "não consegui ler o comando {where}: {detail}",
+  'local.exit': "o agente saiu com {code} (log: {log})",
+  'local.spawnFailed': "não consegui iniciar {bin}: {error}",
+  'local.timeout': { one: "o agente não terminou em {n} min; o engine parou ele e seus processos (log: {log})", other: "o agente não terminou em {n} min; o engine parou ele e seus processos (log: {log})" },
+  'local.worktreeExists': "o caminho da worktree já existe: {path}",
+  'local.worktreeFailed': "git worktree add falhou: {error}",
 }

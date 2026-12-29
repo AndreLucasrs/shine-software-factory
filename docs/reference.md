@@ -1,6 +1,6 @@
 # Reference
 
-[← README](../README.md) · [Job states](#job-states) · [Factory format](#factory-format) · [New types](#new-types) · [One step in Orca](#one-step-in-orca) · [Artifacts](#artifacts) · [Following a job](#following-a-job) · [Safeguards](#safeguards) · [Known gaps](#known-gaps) · [Tests](#tests)
+[← README](../README.md) · [Job states](#job-states) · [Factory format](#factory-format) · [New types](#new-types) · [Engines](#engines) · [One step in Orca](#one-step-in-orca) · [Artifacts](#artifacts) · [Following a job](#following-a-job) · [Safeguards](#safeguards) · [Known gaps](#known-gaps) · [Tests](#tests)
 
 ## Job states
 
@@ -95,6 +95,77 @@ Put `<type>.json` in `<repo>/factory/factories/` and its prompts in `<repo>/fact
 | Spike | read-only `agent` stages writing `report.md`; no loop; `outputs.pr: "none"` |
 | Review only | read-only `agent` stages; `outputs.pr: "none"` |
 
+## Engines
+
+> **Heads-up for the local engine.** Nobody is there to approve each command, so every agent runs with its "don't ask" flag (`acceptEdits` for Claude, `--full-auto`, `--yolo`, `--force`, `--allow-all-tools`, `--dangerously-skip-permissions`). The engine still checks the worktree before and after each role, but an agent can run any command your user can. Prefer CI, a container or a dedicated machine, and keep secrets the job doesn't need out of its environment. Override any command in `factory/agents.json`.
+
+| | `orca` | `local` |
+|---|---|---|
+| Used | inside an Orca terminal or chat (`ORCA_TERMINAL_HANDLE` set) | anywhere else: plain terminal, CI |
+| Worktree | `orca worktree create` | `git worktree add -b factory/<id> ../<repo>-factory-<id> <base>` (same place as Orca, outside the repo) |
+| One step | Orca Task + worker, ends with `worker_done` | the agent's CLI, headless, in the worktree; ends when it exits (0 = completed, anything else = failed) |
+| Logs | `.tasks/orca.log`, Orca kanban | `.tasks/engine.log` (commands), `.tasks/NN-<stage>.log` (agent output) |
+| Human decision | Orca decision gate or `resume --answer` | `resume --answer` |
+| Stage timeout | `FACTORY_STAGE_TIMEOUT_MS` stops the worker | same; kills the agent's process group |
+
+Pick one with `--engine orca|local` (plan, run, resume, report) or `FACTORY_ENGINE`. The job saves it (`engine` in `job.json`) and `resume`/`report` reuse it. Gate, safeguards, artifacts and the `job.json` fields the panel reads are the same in both.
+
+Local agent commands. `{prompt}` is `Your task spec is in <file>. Read it and follow it exactly; write the artifact it names.`; `[...]` is dropped when there is no model. Commands run without a shell.
+
+| Agent | Command | Checked |
+|---|---|---|
+| `claude` | `claude -p {prompt} --permission-mode acceptEdits --allowedTools "Bash,Read,Edit,Write,Glob,Grep" [--model {model}]` | `--help` and a real job |
+| `antigravity` | `agy -p {prompt} --dangerously-skip-permissions [--model {model}]` | `--help` and a real headless call |
+| `opencode` | `opencode run [-m {model}] {prompt}` | `--help` and a real call |
+| `pi` | `pi -p [--model {model}] {prompt}` | `--help` |
+| `codex` | `codex exec --full-auto [-m {model}] {prompt}` | docs |
+| `gemini` | `gemini -p {prompt} --yolo [-m {model}]` | docs |
+| `cursor` | `cursor-agent -p {prompt} --force [--model {model}]` | docs |
+| `copilot` | `copilot -p {prompt} --allow-all-tools [--model {model}]` | docs |
+
+Read-only roles are held by the worktree snapshot, not by these flags. Override or add agents in `<repo>/factory/agents.json`, or with `FACTORY_AGENT_<ID>` (wins over the file):
+
+```json
+{
+  "claude": "claude -p {prompt} --permission-mode bypassPermissions [--model {model}]",
+  "mycli": ["mycli", "run", "{prompt}", ["--model", "{model}"]]
+}
+```
+
+Before creating anything, the local engine checks that every role has a command and that it is on the PATH; an unknown id lists the known ones and how to add it. The built-in factories use `codex` for the builder and `antigravity` for reviewers: install them or pick others (`--agent builder=claude`).
+
+CI (GitHub Actions, Claude for every role):
+
+```yaml
+name: factory
+on:
+  workflow_dispatch:
+    inputs:
+      card: { description: Card text, required: true }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install -g github:AndreLucasrs/shine-software-factory @anthropic-ai/claude-code
+      - run: git config --global user.name factory && git config --global user.email factory@users.noreply.github.com
+      - run: |
+          printf '%s\n' "$CARD" > "$RUNNER_TEMP/card.md"
+          factory run --engine local --type feature --card "$RUNNER_TEMP/card.md" \
+            --agent builder=claude --agent reviewer-code=claude --agent reviewer-security=claude --agent reviewer-ux=claude
+        env:
+          CARD: ${{ inputs.card }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: factory-job, path: factory/jobs/, include-hidden-files: true }
+```
+
+Add `--open-pr` (with `GH_TOKEN: ${{ github.token }}` and `contents`/`pull-requests: write`) for a draft PR.
+
 ## One step in Orca
 
 ```mermaid
@@ -170,8 +241,10 @@ An open PR for the branch is returned instead of a new one.
 |---|---|
 | PRs and card comments on Azure DevOps and Jira | covered by tests only (fake CLIs and a fake `fetch`); no real run yet. GitHub, GitLab and Bitbucket were checked for real (draft opened through the API, reused on a second call) |
 | Orca JSON field names | undocumented by Orca; confirmed against Orca 1.4.326. A rename only touches `src/orca-adapter.js`, covered by `test/orca-contract.test.js` |
-| Runtime | needs Orca (the app running) and Node 24 |
+| Runtime | Node 24. Orca (the app running) only for the `orca` engine; `--engine local` needs the agents' CLIs |
+| Local agent commands | run for real: `claude` (a whole feature job, Haiku for every role: approved in one round, about 3 min) and `agy` (a headless call). `opencode` was called for real but stopped at its own credentials; `pi` checked with `--help`. `codex`, `gemini`, `cursor-agent` and `copilot` come from their docs (not installed here) |
+| Local engine view | no kanban: follow with `factory status` and `.tasks/NN-<stage>.log`; the Orca panel still reads `job.json` |
 
 ## Tests
 
-`npm test` (Node 24): schema, plan, languages, the gate in temporary repos, the Orca adapter against recorded 1.4.326 samples, the PR APIs with a fake `fetch`, and the engine driving a fake `orca` that answers like the real one. Real runs on Orca covered feature, bugfix, `needs_info` → resume, a review round asking for changes, and an escalation answered in Orca.
+`npm test` (Node 24): schema, plan, languages, the gate in temporary repos, the Orca adapter against recorded 1.4.326 samples, the PR APIs with a fake `fetch`, the engine driving a fake `orca` that answers like the real one, and the local engine driving a fake agent CLI (happy path, gate retry, escalation and `needs_info` resumes, timeout, read-only violation, engine choice, `agents.json`). Real runs on Orca covered feature, bugfix, `needs_info` → resume, a review round asking for changes, and an escalation answered in Orca.

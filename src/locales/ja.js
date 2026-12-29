@@ -21,6 +21,11 @@ export default {
   factory list [--repo <dir>] [--json]
       ファクトリーの種類とリポジトリのジョブを一覧表示します。
 
+エンジン（plan, run, resume, report）: --engine orca|local または FACTORY_ENGINE。既定: Orca のターミナルか
+チャットの中（ORCA_TERMINAL_HANDLE）では orca、それ以外は local: Orca なしで、各エージェントの CLI がジョブの
+worktree でヘッドレス実行されます（コマンドは factory/agents.json か FACTORY_AGENT_<ID>）。resume と report は
+ジョブのエンジンを使います。
+
 どのコマンドも --ui-lang <コード>（pt, en, es, de, fr, zh, ja）で CLI メッセージの言語を選べます。指定がない場合は
 FACTORY_UI_LANG、LC_ALL、LC_MESSAGES、LANG の順に見て、なければ英語です。
 
@@ -244,4 +249,19 @@ FACTORY_UI_LANG、LC_ALL、LC_MESSAGES、LANG の順に見て、なければ英�
   'plan.artifacts': '成果物: {dir}/',
   'plan.roles': 'ロール:',
   'plan.parallel': '（並列）',
+
+  'status.engine': "エンジン: {engine}",
+  'err.badEngine': "無効なエンジン \"{engine}\": orca か local を指定してください（--engine または FACTORY_ENGINE）",
+  'plan.noteWaitLocal': "エージェントのプロセス終了を待ちます: 0 → completed、それ以外 → failed。出力は .tasks/{log}",
+  'plan.escalateLocal': "ESCALATE（またはラウンド切れ）の場合: ジョブは escalated で止まります。factory resume {id} --answer <{options}> で回答",
+  'agents.unknown': "エージェント \"{agent}\"（ロール {role}）にはローカルエンジン用のヘッドレスコマンドがありません。既知: {known}。factory/agents.json に追加するか（例: {example}）、{env} を設定するか、--agent {role}=<agent> で別のエージェントを選んでください",
+  'agents.notFound': "エージェント \"{agent}\"（ロール {role}）: \"{bin}\" が PATH にありません。インストールするか、--agent {role}=<agent> で別のエージェントを選ぶか、{env}（または factory/agents.json）を別のコマンドに向けてください",
+  'agents.badFile': "{file} が無効です: {error}",
+  'agents.noPrompt': "エージェント \"{agent}\" のコマンド（{source}）には {placeholder} が必要です",
+  'agents.badTemplate': "コマンド {where} を読めません: {detail}",
+  'local.exit': "エージェントが {code} で終了しました（ログ: {log}）",
+  'local.spawnFailed': "{bin} を起動できません: {error}",
+  'local.timeout': { other: "エージェントが {n} 分以内に終わりませんでした。エンジンがそのプロセスごと停止しました（ログ: {log}）" },
+  'local.worktreeExists': "worktree のパスが既にあります: {path}",
+  'local.worktreeFailed': "git worktree add に失敗しました: {error}",
 }

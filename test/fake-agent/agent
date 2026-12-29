@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// Agent CLI FALSO para o motor local. Recebe o prompt ("Your task spec is in <arquivo>. …") como
+// argumento, lê o spec (linhas Factory-*), escreve o artefato com o veredito do cenário
+// ($FAKE_AGENT_SCENARIO), aplica arquivos/commits na worktree e sai. Cada chamada vai para
+// $FAKE_AGENT_LOG (jsonl: argv, cwd, papel). Contadores por papel em $FAKE_AGENT_STATE.
+// Extras do cenário: exitCode (sai com esse código), sleepMs (demora; com spawnChild deixa um
+// processo filho dormindo e grava os pids em <state>/pids-<papel>.json).
+import { execFileSync, spawn } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+
+const argv = process.argv.slice(2)
+const STATE = process.env.FAKE_AGENT_STATE
+if (!STATE) {
+  process.stderr.write('FAKE_AGENT_STATE não definido\n')
+  process.exit(9)
+}
+mkdirSync(join(STATE, 'counters'), { recursive: true })
+const prompt = argv.find((a) => a.startsWith('Your task spec is in ')) ?? ''
+const specFile = /^Your task spec is in (.+?)\. Read it/.exec(prompt)?.[1]
+if (!specFile || !existsSync(specFile)) {
+  process.stderr.write(`spec não encontrado no prompt: ${prompt}\n`)
+  process.exit(8)
+}
+const spec = readFileSync(specFile, 'utf8')
+const header = (key) => new RegExp(`^Factory-${key}: (.*)$`, 'm').exec(spec)?.[1].trim() ?? null
+const role = header('Role')
+const artifact = header('Artifact')
+const wt = header('Worktree')
+if (process.env.FAKE_AGENT_LOG) appendFileSync(process.env.FAKE_AGENT_LOG, JSON.stringify({ argv, cwd: process.cwd(), role, specFile }) + '\n')
+
+const scenario = process.env.FAKE_AGENT_SCENARIO ? JSON.parse(readFileSync(process.env.FAKE_AGENT_SCENARIO, 'utf8')) : {}
+const DEFAULT_VERDICT = {
+  intake: 'ACCEPT', triage: 'ACCEPT', spec: 'READY', builder: 'DONE', reproducer: 'REPRODUCED',
+  'root-cause': 'FOUND', approver: 'APPROVE',
+}
+const list = scenario.roles?.[role] ?? []
+const counter = join(STATE, 'counters', role)
+const n = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0
+writeFileSync(counter, String(n + 1))
+const e = { verdict: DEFAULT_VERDICT[role] ?? (role.startsWith('reviewer') ? 'PASS' : 'DONE'), ...(list.length ? list[Math.min(n, list.length - 1)] : {}) }
+const git = (args) => execFileSync('git', ['-c', 'user.name=Fake Agent', '-c', 'user.email=agent@example.invalid', ...args], { cwd: wt, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+
+process.stdout.write(`fake agent: ${role} (${argv.length} args)\n`)
+if (e.sleepMs) {
+  if (e.spawnChild) {
+    const child = spawn('sleep', [String(Math.ceil(e.sleepMs / 1000))], { stdio: 'ignore' })
+    writeFileSync(join(STATE, `pids-${role}.json`), JSON.stringify({ agent: process.pid, child: child.pid }))
+  }
+  await new Promise((r) => setTimeout(r, e.sleepMs))
+}
+if (e.files) {
+  for (const [f, content] of Object.entries(e.files)) {
+    mkdirSync(dirname(join(wt, f)), { recursive: true })
+    writeFileSync(join(wt, f), content)
+  }
+  if (e.commit !== false && git(['status', '--porcelain']).trim()) {
+    git(['add', '-A'])
+    git(['commit', '-q', '-m', e.commitMessage ?? `${role}: change`])
+  }
+}
+if (e.mutate) writeFileSync(join(wt, 'stray-change.txt'), 'reviewer was here\n')
+if (!e.noArtifact) {
+  mkdirSync(dirname(artifact), { recursive: true })
+  const lines = [`# ${role}`, '', '## Resumo', `- simulado pelo agente falso (${role})`, '']
+  if (e.findings) lines.push('## Findings', ...e.findings.map((f) => `- ${f}`), '')
+  if (e.verdict) lines.push(`VERDICT: ${e.verdict}`)
+  for (const [k, v] of Object.entries(e.fields ?? {})) lines.push(`${k}: ${v}`)
+  writeFileSync(artifact, lines.join('\n') + '\n')
+}
+process.exit(e.exitCode ?? 0)

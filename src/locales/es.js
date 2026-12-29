@@ -21,6 +21,10 @@ Uso:
   factory list [--repo <dir>] [--json]
       Lista los tipos de fábrica y los jobs del repo.
 
+Motor (plan, run, resume, report): --engine orca|local o FACTORY_ENGINE. Por defecto: orca en una terminal
+o chat de Orca (ORCA_TERMINAL_HANDLE); si no, local: sin Orca, el CLI de cada agente corre headless en la
+worktree del job (comandos en factory/agents.json o FACTORY_AGENT_<ID>). resume y report usan el motor del job.
+
 Todo comando acepta --ui-lang <código> (pt, en, es, de, fr, zh, ja) para los mensajes del CLI. Sin él:
 FACTORY_UI_LANG, luego LC_ALL, LC_MESSAGES y LANG; si no, inglés.
 
@@ -247,4 +251,19 @@ Tipos incluidos: feature, sustentacao. Las fábricas del repo en <repo>/factory/
   'plan.artifacts': 'Artefactos: {dir}/',
   'plan.roles': 'Roles:',
   'plan.parallel': '(en paralelo)',
+
+  'status.engine': "Motor: {engine}",
+  'err.badEngine': "motor no válido \"{engine}\": use orca o local (--engine o FACTORY_ENGINE)",
+  'plan.noteWaitLocal': "espera a que el proceso del agente termine: 0 → completed, cualquier otro → failed; salida en .tasks/{log}",
+  'plan.escalateLocal': "Si ESCALATE (o rondas agotadas): el job se detiene en escalated; responda con factory resume {id} --answer <{options}>",
+  'agents.unknown': "el agente \"{agent}\" (rol {role}) no tiene comando headless para el motor local. Conocidos: {known}. Añada uno en factory/agents.json, p. ej. {example}, o defina {env}; o elija otro agente con --agent {role}=<agente>",
+  'agents.notFound': "agente \"{agent}\" (rol {role}): \"{bin}\" no está en el PATH. Instálelo, elija otro agente con --agent {role}=<agente> o apunte {env} (o factory/agents.json) a otro comando",
+  'agents.badFile': "{file} no válido: {error}",
+  'agents.noPrompt': "el comando del agente \"{agent}\" ({source}) debe contener {placeholder}",
+  'agents.badTemplate': "no se pudo leer el comando {where}: {detail}",
+  'local.exit': "el agente terminó con {code} (log: {log})",
+  'local.spawnFailed': "no se pudo iniciar {bin}: {error}",
+  'local.timeout': { one: "el agente no terminó en {n} min; el engine lo detuvo junto con sus procesos (log: {log})", other: "el agente no terminó en {n} min; el engine lo detuvo junto con sus procesos (log: {log})" },
+  'local.worktreeExists': "la ruta de la worktree ya existe: {path}",
+  'local.worktreeFailed': "git worktree add falló: {error}",
 }

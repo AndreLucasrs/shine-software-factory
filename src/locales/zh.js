@@ -21,6 +21,10 @@ export default {
   factory list [--repo <目录>] [--json]
       列出工厂类型和仓库中的任务。
 
+引擎（plan、run、resume、report）：--engine orca|local 或 FACTORY_ENGINE。默认：在 Orca 终端或聊天中
+（ORCA_TERMINAL_HANDLE）用 orca，否则用 local：不需要 Orca，每个智能体的 CLI 在任务 worktree 中以无界面方式运行
+（命令在 factory/agents.json 或 FACTORY_AGENT_<ID> 中）。resume 和 report 沿用任务的引擎。
+
 所有命令都接受 --ui-lang <代码>（pt、en、es、de、fr、zh、ja）来设置 CLI 消息的语言。未指定时依次使用
 FACTORY_UI_LANG、LC_ALL、LC_MESSAGES 和 LANG；否则为英语。
 
@@ -244,4 +248,19 @@ FACTORY_UI_LANG、LC_ALL、LC_MESSAGES 和 LANG；否则为英语。
   'plan.artifacts': '产物：{dir}/',
   'plan.roles': '角色：',
   'plan.parallel': '（并行）',
+
+  'status.engine': "引擎：{engine}",
+  'err.badEngine': "无效的引擎 \"{engine}\"：请使用 orca 或 local（--engine 或 FACTORY_ENGINE）",
+  'plan.noteWaitLocal': "等待智能体进程退出：0 → completed，其他 → failed；输出在 .tasks/{log}",
+  'plan.escalateLocal': "如果 ESCALATE（或轮次用完）：任务停在 escalated；用 factory resume {id} --answer <{options}> 回答",
+  'agents.unknown': "智能体 \"{agent}\"（角色 {role}）没有本地引擎可用的无界面命令。已知：{known}。在 factory/agents.json 中添加，例如 {example}，或设置 {env}；也可以用 --agent {role}=<agent> 换一个智能体",
+  'agents.notFound': "智能体 \"{agent}\"（角色 {role}）：\"{bin}\" 不在 PATH 中。请安装它、用 --agent {role}=<agent> 换一个智能体，或把 {env}（或 factory/agents.json）指向其他命令",
+  'agents.badFile': "{file} 无效：{error}",
+  'agents.noPrompt': "智能体 \"{agent}\" 的命令（{source}）必须包含 {placeholder}",
+  'agents.badTemplate': "无法读取命令 {where}：{detail}",
+  'local.exit': "智能体以 {code} 退出（日志：{log}）",
+  'local.spawnFailed': "无法启动 {bin}：{error}",
+  'local.timeout': { other: "智能体在 {n} 分钟内未完成；引擎已停止它及其进程（日志：{log}）" },
+  'local.worktreeExists': "worktree 路径已存在：{path}",
+  'local.worktreeFailed': "git worktree add 失败：{error}",
 }

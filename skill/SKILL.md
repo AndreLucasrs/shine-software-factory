@@ -9,7 +9,7 @@ The work is done by the workers `factory` starts (one per stage, with the agent 
 
 ## Before you start
 
-1. Orca must be open, with orchestration enabled (Settings → Experimental). Check with `orca status --json`.
+1. In Orca, orchestration must be enabled (Settings → Experimental); check with `orca status --json`. Outside Orca (plain terminal, CI) `factory` picks `--engine local` and starts each agent's CLI itself: `factory plan` must show a command for every role (otherwise pass `--agent role=<installed agent>`).
 2. The target repository must have the gate committed on the base branch: does `factory/checks.sh` exist? If not, run `factory init <repo>`, show what it detected and ask the person to commit (`factory init` never commits). Do not commit for them unless asked.
 3. Pick the type: `feature` (build something) or `sustentacao` (a bug: needs a regression test). `factory list` shows the types, including the repo's own in `factory/factories/`.
 
