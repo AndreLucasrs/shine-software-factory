@@ -22,16 +22,18 @@ const flag = (name) => {
   const i = argv.indexOf(name)
   return i >= 0 ? argv[i + 1] : undefined
 }
+// Formas de saída do Orca 1.4.326 (ver test/fixtures/orca-1.4.326.js): a visão concisa é uma linha
+// {"ok":true,"result":{...}}; --full imprime a resposta inteira, indentada, em várias linhas.
 const ok = (result) => {
-  // Como o real: --full imprime o JSON indentado, em várias linhas.
-  process.stdout.write(JSON.stringify({ id: 'req', ok: true, result }, null, process.argv.includes('--full') ? 2 : 0) + '\n')
+  const full = process.argv.includes('--full')
+  process.stdout.write(JSON.stringify(full ? { id: 'req', ok: true, result, _meta: { runtimeId: 'fake' } } : { ok: true, result }, null, full ? 2 : 0) + '\n')
   process.exit(0)
 }
 const fail = (code, msg) => {
   process.stderr.write(`error: ${code}: ${msg}\n`)
   process.exit(1)
 }
-const id = (p) => `${p}_${randomBytes(4).toString('hex')}`
+const id = (p) => `${p}_${randomBytes(6).toString('hex')}`
 const taskFile = (t) => join(STATE, 'tasks', `${t}.json`)
 const readTask = (t) => JSON.parse(readFileSync(taskFile(t), 'utf8'))
 const writeTask = (t) => writeFileSync(taskFile(t.id), JSON.stringify(t))
@@ -115,12 +117,12 @@ switch (cmd) {
     if (process.env.FAKE_ORCA_FAIL === 'run-create') fail('runtime_unavailable', 'Orca is not running')
     const runId = id('run')
     writeFileSync(runFile(runId), JSON.stringify({ coordinator: caller }))
-    ok({ runId, objective: flag('--objective') })
+    ok({ runId, objective: flag('--objective'), next: `Create Tasks with orca orchestration task-create --run ${runId}` })
   }
   case 'run-use': {
     if (!existsSync(runFile(flag('--id')))) fail('run_not_found', flag('--id'))
     writeFileSync(runFile(flag('--id')), JSON.stringify({ coordinator: caller }))
-    ok({ runId: flag('--id') })
+    ok({ runId: flag('--id'), objective: '' })
   }
   case 'worker-stop': {
     const t = readdirSync(join(STATE, 'tasks')).map((f) => JSON.parse(readFileSync(join(STATE, 'tasks', f), 'utf8'))).find((x) => x.dispatchId === flag('--dispatch'))
@@ -145,7 +147,7 @@ switch (cmd) {
   case 'worker-start': {
     fence(flag('--run'))
     const t = readTask(flag('--task'))
-    const dispatchId = id('dsp')
+    const dispatchId = id('ctx')
     t.status = 'dispatched'
     t.dispatchId = dispatchId
     t.agent = flag('--agent')
@@ -155,15 +157,15 @@ switch (cmd) {
     if (e.exit) {
       // Worker saiu sem worker_done: Task volta a ready e o coordenador recebe escalation.
       t.status = 'ready'
-      t.messages = [{ id: id('msg'), type: 'escalation', subject: 'worker exited', payload: { taskId: t.id, dispatchId, stopReason: 'exited' } }]
+      t.messages = [{ id: id('msg'), type: 'escalation', from: dispatchId, subject: 'worker exited', payload: { taskId: t.id, dispatchId, stopReason: 'exited' } }]
     } else {
       t.pendingPolls = e.pendingPolls ?? 0
       t.finalStatus = e.outcome === 'failed' ? 'failed' : 'completed'
       if (!t.pendingPolls) t.status = t.finalStatus
-      t.messages = [{ id: id('msg'), type: 'worker_done', payload: { taskId: t.id, dispatchId, outcome: e.outcome ?? 'succeeded' } }]
+      t.messages = [{ id: id('msg'), type: 'worker_done', from: dispatchId, payload: { taskId: t.id, dispatchId, outcome: e.outcome ?? 'succeeded' } }]
     }
     writeTask(t)
-    ok({ dispatch: { id: dispatchId }, taskId: t.id, agent: t.agent, status: 'ready' })
+    ok({ dispatchId, taskId: t.id, runId: t.run, state: 'ready', agent: t.agent })
   }
   case 'task-list': {
     // Orca instável: as primeiras N consultas falham (FAKE_ORCA_FLAKY_TASKLIST=N).
@@ -184,7 +186,7 @@ switch (cmd) {
         writeTask(t)
       }
     }
-    ok({ tasks: tasks.map(({ id, status, title, agent }) => ({ id, status, title, agent })) })
+    ok({ tasks: tasks.map(({ id, status, displayName, title, deps }) => ({ id, status, title: displayName ?? title, ...(deps?.length ? { deps: JSON.stringify(deps) } : {}) })), runId: run })
   }
   case 'check': {
     const run = flag('--run')
@@ -206,7 +208,7 @@ switch (cmd) {
     fence(runOfTask(flag('--task')))
     const g = { id: id('gate'), task: flag('--task'), question: flag('--question'), options: JSON.parse(flag('--options') ?? '[]'), status: 'pending' }
     writeFileSync(join(STATE, 'gates', `${g.id}.json`), JSON.stringify(g))
-    ok({ gate: g })
+    ok({ gateId: g.id, taskId: g.task, status: g.status })
   }
   case 'gate-resolve': {
     const f = join(STATE, 'gates', `${flag('--id')}.json`)
@@ -217,12 +219,15 @@ switch (cmd) {
     ok({ gateId: g.id, taskId: g.task, status: g.status })
   }
   case 'gate-list': {
-    // Como o real: a visão concisa não traz resolution; --full traz (com nomes snake_case).
+    // Como o real: a visão concisa não traz resolution; --full traz a linha inteira (snake_case).
     const full = argv.includes('--full')
+    const run = flag('--run')
     const gates = readdirSync(join(STATE, 'gates')).map((f) => JSON.parse(readFileSync(join(STATE, 'gates', f), 'utf8')))
-      .filter((g) => !flag('--run') || runOfTask(g.task) === flag('--run'))
-      .map((g) => (full ? { id: g.id, task_id: g.task, question: g.question, options: JSON.stringify(g.options), status: g.status, resolution: g.resolution ?? null } : { id: g.id, taskId: g.task, status: g.status, question: g.question, options: JSON.stringify(g.options) }))
-    ok({ gates })
+      .filter((g) => !run || runOfTask(g.task) === run)
+      .map((g) => (full
+        ? { id: g.id, run_id: runOfTask(g.task), task_id: g.task, question: g.question, options: JSON.stringify(g.options), status: g.status, resolution: g.resolution ?? null, created_at: '2026-12-01 10:00:00', resolved_at: g.resolution ? '2026-12-01 10:05:00' : null }
+        : { id: g.id, taskId: g.task, status: g.status, question: g.question, options: JSON.stringify(g.options) }))
+    ok(full ? { runId: run, gates, count: gates.length } : { gates, runId: run })
   }
   default:
     fail('unknown_command', cmd)

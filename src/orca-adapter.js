@@ -2,9 +2,10 @@
 // Fonte: docs/site/content/docs/cli/orchestration.mdx, `orca skills get orchestration --full`
 // e `orca orchestration <cmd> --help` (Orca instalado em dez/2026).
 //
-// Pontos que a documentação não fecha e ficam isolados aqui (ver README, "Lacunas"):
-//  1. Formato do JSON: a doc garante {"ok":true,"result":{...}}, não os nomes dos campos.
-//     pickId() tenta os caminhos prováveis (result.run.id, result.runId, result.id…).
+// Pontos que a documentação não fecha e ficam isolados aqui:
+//  1. Formato do JSON: a doc garante {"ok":true,"result":{...}}, não os nomes dos campos. Os nomes
+//     abaixo foram conferidos no Orca 1.4.326 (amostras em test/fixtures/orca-1.4.326.js, contrato em
+//     test/orca-contract.test.js); pickId() lê esses primeiro e mantém os caminhos antigos como reserva.
 //  2. Esperar worker_done de um SCRIPT: a doc manda agentes não fazerem polling e diz que
 //     "um script que só observa a caixa deve usar --peek (inclusive --peek --wait) e nunca --ack".
 //     Então: `check --peek --wait` serve só para acordar; a verdade vem de `task-list` (status da Task).
@@ -25,9 +26,14 @@ export class OrcaError extends Error {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// Campo do id em cada resposta, conferido no Orca 1.4.326 (visão concisa do --json):
+//   run-create → result.runId · task-create → result.taskId · gate-create → result.gateId
+//   worker-start → result.dispatchId (ids ctx_…)
+export const CONFIRMED_ID = { run: 'runId', task: 'taskId', gate: 'gateId', dispatch: 'dispatchId' }
+
 export function pickId(result, kind) {
   const r = result ?? {}
-  const cands = [r[kind]?.id, r[`${kind}Id`], r[`${kind}_id`], r.id, r[kind]]
+  const cands = [r[CONFIRMED_ID[kind] ?? `${kind}Id`], r[kind]?.id, r[`${kind}Id`], r[`${kind}_id`], r.id, r[kind]]
   return cands.find((v) => typeof v === 'string' && v) ?? null
 }
 
@@ -174,7 +180,8 @@ export class OrcaCli {
       if (status === 'completed' || status === 'failed') return { status, task }
       const esc = this.escalations.find((m) => {
         const p = m.payload ?? m
-        return p.dispatchId === dispatchId || p.taskId === taskId
+        // No Orca 1.4.326 a mensagem traz from = id do Dispatch (sem o prefixo dispatch:).
+        return p.dispatchId === dispatchId || p.taskId === taskId || (dispatchId && m.from === dispatchId)
       })
       // Worker parou sem worker_done: o Orca falha o Dispatch e a Task volta a ready (ou failed).
       if (esc && status !== 'dispatched') return { status: 'failed', reason: `escalation: ${esc.subject ?? esc.body ?? t('orca.workerStopped')}` }
@@ -227,6 +234,8 @@ export class OrcaCli {
     return this.exec(this.args.gateResolve({ id, resolution }))
   }
 
+  // gate-list --full (Orca 1.4.326): result.gates[] com id, status e resolution (a visão concisa não tem
+  // resolution); vem indentado em várias linhas, que exec() já lê.
   async listGates(runId) {
     const r = await this.exec(this.args.gateList({ runId }))
     return r.gates ?? r.items ?? []
