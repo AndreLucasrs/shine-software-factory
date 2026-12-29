@@ -1,6 +1,6 @@
 # shine-software-factory
 
-[English](README.md) | Português · [Instalação](#instalação) · [Uso](#uso) · [Referência](docs/reference.md) · [Estados do job](docs/reference.md#job-states) · [Proteções](docs/reference.md#safeguards)
+[English](README.md) | Português · [Instalação](#instalação) · [Uso](#uso) · [Casos de uso](#casos-de-uso) · [Agentes](#agentes) · [Referência](docs/reference.md) · [Estados do job](docs/reference.md#job-states) · [Proteções](docs/reference.md#safeguards)
 
 **Entra um card, sai uma PR em rascunho.** Agentes fazem cada etapa dentro do [Orca](https://github.com/stablyai/orca), um script do seu branch base decide se o código passa, e você só entra quando é preciso decidir.
 
@@ -43,13 +43,43 @@ factory run --type sustentacao --card bug.md     # fluxo de bugfix
 factory resume <job> --answer approve            # quando ele te perguntar
 ```
 
-Acompanhe no kanban de agentes do Orca ou no [painel do Orca](https://github.com/AndreLucasrs/orca-software-factory-plugin):
-
-![Painel Software Factory em inglês e japonês](docs/images/panel.png)
+Acompanhe no kanban de agentes do Orca ou no [painel do Orca](https://github.com/AndreLucasrs/orca-software-factory-plugin) ([casos de uso](#casos-de-uso)).
 
 Cada job termina com um relatório do [delivery-lens](https://github.com/AndreLucasrs/delivery-lens): o que foi pedido e o que foi entregue.
 
 ![Relatório da entrega](docs/images/report.png)
+
+## Casos de uso
+
+**No Orca.** O [painel](https://github.com/AndreLucasrs/orca-software-factory-plugin) lista cada job com etapas, agentes e vereditos. Quando o aprovador fica em dúvida, você responde ali.
+
+```text
+Painel Software Factory (ícone de martelo) → job → approve | reject | another-round
+```
+
+![Lista de jobs e uma decisão pendente no painel Software Factory](docs/images/use-orca.pt-BR.png)
+
+**Com o Claude Code.** Num terminal do Orca, peça ao Claude para usar o [skill/SKILL.md](skill/SKILL.md) (instalado como skill). Ele chama `factory plan`, `factory run` e `factory status` e te conta o resultado.
+
+```text
+Use the software-factory skill: show the plan for a bugfix job from bug-slugify.md (do not run it), then the status of job bug-truncate.
+```
+
+![Claude Code rodando factory plan e factory status pela skill](docs/images/use-claude-code.png)
+
+**Com o Pi.** A mesma skill e o mesmo pedido; o Pi escolhe o modelo.
+
+```bash
+pi --skill caminho/da/skill --model <provedor/id>
+```
+
+## Agentes
+
+| | |
+|---|---|
+| **Agentes que o Orca abre** | `claude`, `codex`, `copilot`, `cursor`, `antigravity`, `opencode`, `opencode2`, `pi`, `dsh` (DeepSeek), `kiro`, `zcode`, `muse`… um por papel: `--agent builder=codex` |
+| **Outros modelos** | Kimi, Qwen, DeepSeek, Gemini, GLM… pelo opencode ou pelo pi: `--agent reviewer-code=opencode:<provedor/modelo>`, `--agent builder=pi:<provedor/id>` |
+| **Precisa de** | Orca com a orquestração ligada. O [delivery-lens](https://github.com/AndreLucasrs/delivery-lens) não precisa: funciona com qualquer agente que rode comandos. |
 
 ## Mais
 

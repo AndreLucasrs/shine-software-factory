@@ -1,6 +1,6 @@
 # shine-software-factory
 
-English | [Português](README.pt-BR.md) · [Install](#install) · [Use](#use) · [Reference](docs/reference.md) · [Job states](docs/reference.md#job-states) · [Safeguards](docs/reference.md#safeguards)
+English | [Português](README.pt-BR.md) · [Install](#install) · [Use](#use) · [Use cases](#use-cases) · [Agents](#agents) · [Reference](docs/reference.md) · [Job states](docs/reference.md#job-states) · [Safeguards](docs/reference.md#safeguards)
 
 **A card goes in, a draft PR comes out.** Agents do each step inside [Orca](https://github.com/stablyai/orca), a script from your base branch decides if the code passes, and you only step in when a decision is needed.
 
@@ -43,13 +43,43 @@ factory run --type sustentacao --card bug.md     # bugfix flow
 factory resume <job> --answer approve            # when it asks you
 ```
 
-Follow it on Orca's agent kanban or in the [Orca panel](https://github.com/AndreLucasrs/orca-software-factory-plugin):
-
-![Software Factory panel in English and Japanese](docs/images/panel.png)
+Follow it on Orca's agent kanban or in the [Orca panel](https://github.com/AndreLucasrs/orca-software-factory-plugin) ([use cases](#use-cases)).
 
 Each job ends with a [delivery-lens](https://github.com/AndreLucasrs/delivery-lens) report of what was asked versus what was delivered:
 
 ![Delivery report](docs/images/report.png)
+
+## Use cases
+
+**In Orca.** The [panel](https://github.com/AndreLucasrs/orca-software-factory-plugin) lists every job with its stages, agents and verdicts. When the approver is unsure, you answer there.
+
+```text
+Software Factory panel (hammer icon) → job → approve | reject | another-round
+```
+
+![Job list and a pending decision in the Software Factory panel](docs/images/use-orca.png)
+
+**With Claude Code.** In an Orca terminal, ask Claude to use [skill/SKILL.md](skill/SKILL.md) (installed as a skill). It calls `factory plan`, `factory run` and `factory status`, and reports back.
+
+```text
+Use the software-factory skill: show the plan for a bugfix job from bug-slugify.md (do not run it), then the status of job bug-truncate.
+```
+
+![Claude Code running factory plan and factory status through the skill](docs/images/use-claude-code.png)
+
+**With Pi.** Same skill and prompt; Pi picks the model.
+
+```bash
+pi --skill path/to/skill --model <provider/id>
+```
+
+## Agents
+
+| | |
+|---|---|
+| **Agents Orca launches** | `claude`, `codex`, `copilot`, `cursor`, `antigravity`, `opencode`, `opencode2`, `pi`, `dsh` (DeepSeek), `kiro`, `zcode`, `muse`… one per role: `--agent builder=codex` |
+| **Other models** | Kimi, Qwen, DeepSeek, Gemini, GLM… through opencode or pi: `--agent reviewer-code=opencode:<provider/model>`, `--agent builder=pi:<provider/id>` |
+| **Needs** | Orca with orchestration on. [delivery-lens](https://github.com/AndreLucasrs/delivery-lens) does not: it works with any agent that can run commands. |
 
 ## More
 
