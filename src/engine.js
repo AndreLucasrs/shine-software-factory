@@ -6,7 +6,7 @@ import { appendFileSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync,
 import { hostname, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { changedSince, detectBase, tryGit, treeSnapshot, worktreeForBranch, worktreeTree } from './git.js'
-import { acquireLock, allocateJobId, cardTitle, jobPaths, processAlive, readJob, writeJob } from './job.js'
+import { acquireLock, allocateJobId, cardTitle, jobPaths, readJob, writeJob, jobAlive } from './job.js'
 import { HUMAN_ANSWER, buildWorkerSpec } from './prompts.js'
 import { t, titleOf, defaultArtifactLang } from './i18n.js'
 import { noopTracker } from './tracker.js'
@@ -786,7 +786,7 @@ async function resumeLocked(opts) {
   // Jobs de antes do --lang padrão (lang: null) eram escritos no idioma dos prompts, que era
   // português; agora os prompts são em inglês, então fixa o idioma de quem retoma.
   if (!job.lang) job.lang = defaultArtifactLang()
-  if (job.status === 'running' && opts.force && processAlive(job.process)) {
+  if (job.status === 'running' && opts.force && jobAlive(job)) {
     throw new Error(t('err.processAlive', { pid: job.process.pid }))
   }
   let answer = opts.answer ?? null
