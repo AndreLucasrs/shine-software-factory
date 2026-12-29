@@ -199,3 +199,12 @@ test('discard desfaz só o que o revisor mexeu: o trabalho do builder (sem commi
   assert.match(git(first.worktree, 'log', '--format=%s', '-1', '--', 'feature.txt'), /factory: builder left uncommitted changes/)
   assert.equal(git(first.worktree, 'status', '--porcelain'), '')
 })
+
+test('job antigo sem lang: o resume fixa o idioma de quem retoma (não cai no inglês dos prompts)', async () => {
+  const s = session({ roles: { intake: [{ verdict: 'NEEDS_INFO' }, { verdict: 'ACCEPT' }], builder: [BUILD_OK] } })
+  const first = await s.run()
+  const { writeJob, readJob } = await import('../src/job.js')
+  writeJob(s.repo, { ...readJob(s.repo, first.id), lang: null })
+  const job = await s.resume(first.id, { info: 'mais contexto' })
+  assert.equal(job.lang, 'pt-BR')
+})

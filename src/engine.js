@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { changedSince, detectBase, tryGit, treeSnapshot, worktreeForBranch } from './git.js'
 import { acquireLock, allocateJobId, cardTitle, jobPaths, processAlive, readJob, writeJob } from './job.js'
 import { HUMAN_ANSWER, buildWorkerSpec } from './prompts.js'
-import { t, titleOf } from './i18n.js'
+import { t, titleOf, defaultArtifactLang } from './i18n.js'
 import { noopTracker } from './tracker.js'
 import { parseArtifact, parseList } from './verdict.js'
 import { openPr, renderReport } from './outputs.js'
@@ -733,6 +733,9 @@ export async function resumeJob(opts) {
 async function resumeLocked(opts) {
   const { repo, jobId, orca, log = () => {} } = opts
   const job = readJob(repo, jobId)
+  // Jobs de antes do --lang padrão (lang: null) eram escritos no idioma dos prompts, que era
+  // português; agora os prompts são em inglês, então fixa o idioma de quem retoma.
+  if (!job.lang) job.lang = defaultArtifactLang()
   if (job.status === 'running' && opts.force && processAlive(job.process)) {
     throw new Error(t('err.processAlive', { pid: job.process.pid }))
   }
