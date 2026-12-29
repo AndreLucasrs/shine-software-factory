@@ -1,4 +1,4 @@
-# orca-software-factory
+# shine-software-factory
 
 English | [Português](README.pt-BR.md) · [Install](#install) · [Use](#use) · [Reference](docs/reference.md) · [Job states](docs/reference.md#job-states) · [Safeguards](docs/reference.md#safeguards)
 
@@ -28,7 +28,7 @@ flowchart LR
 ## Install
 
 ```bash
-npm install -g github:AndreLucasrs/orca-software-factory
+npm install -g github:AndreLucasrs/shine-software-factory
 npm install -g github:AndreLucasrs/delivery-lens   # optional: visual report
 ```
 

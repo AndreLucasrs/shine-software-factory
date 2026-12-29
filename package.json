@@ -1,5 +1,5 @@
 {
-  "name": "orca-software-factory",
+  "name": "shine-software-factory",
   "version": "0.1.0",
   "description": "Agent-agnostic software factory on Orca orchestration: a card or bug report becomes a draft PR, with a gate from the base branch, cross-model reviewers and human decisions.",
   "type": "module",
@@ -26,11 +26,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AndreLucasrs/orca-software-factory.git"
+    "url": "git+https://github.com/AndreLucasrs/shine-software-factory.git"
   },
-  "homepage": "https://github.com/AndreLucasrs/orca-software-factory#readme",
+  "homepage": "https://github.com/AndreLucasrs/shine-software-factory#readme",
   "bugs": {
-    "url": "https://github.com/AndreLucasrs/orca-software-factory/issues"
+    "url": "https://github.com/AndreLucasrs/shine-software-factory/issues"
   },
   "files": [
     "bin",

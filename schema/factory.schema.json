@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.invalid/orca-software-factory/factory.schema.json",
+  "$id": "https://example.invalid/shine-software-factory/factory.schema.json",
   "title": "Factory definition",
   "description": "A factory is data: roles (prompt + agent/model), stages, gate and outputs. The engine validates this format on load.",
   "type": "object",
