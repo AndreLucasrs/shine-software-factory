@@ -1,0 +1,100 @@
+{
+  "$schema": "../schema/factory.schema.json",
+  "id": "feature",
+  "version": 1,
+  "title": "Feature",
+  "description": "Card → intake → spec → até N rodadas de build/gate/revisão → aprovação → PR em rascunho.",
+  "inputs": {
+    "card": { "required": true, "description": "Título, descrição e critérios de aceite do card, de qualquer tracker." }
+  },
+  "roles": {
+    "intake": { "prompt": "roles/intake.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" },
+    "spec": { "prompt": "roles/spec.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" },
+    "builder": { "prompt": "roles/builder.md", "agent": "codex", "model": null, "access": "write", "family": "openai" },
+    "reviewer-code": { "prompt": "roles/reviewer-code.md", "agent": "antigravity", "model": null, "access": "read-only", "family": "google" },
+    "reviewer-security": { "prompt": "roles/reviewer-security.md", "agent": "antigravity", "model": null, "access": "read-only", "family": "google" },
+    "reviewer-ux": { "prompt": "roles/reviewer-ux.md", "agent": "antigravity", "model": null, "access": "read-only", "family": "google" },
+    "approver": { "prompt": "roles/approver.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" },
+    "narrator": { "prompt": "roles/narrator.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" }
+  },
+  "stages": [
+    {
+      "id": "intake",
+      "kind": "agent",
+      "title": "Intake",
+      "role": "intake",
+      "artifact": "intake.md",
+      "verdict": { "values": ["ACCEPT", "NEEDS_INFO", "REJECT"], "pass": ["ACCEPT"], "stop": { "NEEDS_INFO": "needs_info", "REJECT": "rejected" } },
+      "fields": ["RISK", "SURFACES"],
+      "surfaces": ["ui", "security"]
+    },
+    {
+      "id": "spec",
+      "kind": "agent",
+      "title": "Spec",
+      "role": "spec",
+      "artifact": "spec.md",
+      "reads": ["intake.md"],
+      "verdict": { "values": ["READY", "BLOCKED"], "pass": ["READY"], "stop": { "BLOCKED": "escalated" } }
+    },
+    {
+      "id": "rounds",
+      "kind": "loop",
+      "title": "Build → Gate → Review",
+      "maxRounds": 3,
+      "steps": [
+        {
+          "id": "build",
+          "kind": "agent",
+          "title": "Build",
+          "role": "builder",
+          "artifact": "round-{round}/build.md",
+          "reads": ["spec.md"],
+          "verdict": { "values": ["DONE", "BLOCKED"], "pass": ["DONE"], "stop": { "BLOCKED": "escalated" } },
+          "onFail": "stop"
+        },
+        { "id": "gate", "kind": "gate", "title": "Gate" },
+        {
+          "id": "review",
+          "kind": "review",
+          "title": "Review",
+          "reviewers": [
+            { "role": "reviewer-code", "when": "always" },
+            { "role": "reviewer-security", "when": "surface:security" },
+            { "role": "reviewer-ux", "when": "surface:ui" }
+          ],
+          "reads": ["spec.md", "round-{round}/build.md"],
+          "verdict": { "values": ["PASS", "CHANGES"], "pass": ["PASS"] }
+        }
+      ]
+    },
+    {
+      "id": "approve",
+      "kind": "decision",
+      "title": "Aprovação",
+      "role": "approver",
+      "artifact": "decision.md",
+      "reads": ["intake.md", "spec.md", "round-*/build.md", "round-*/gate.txt", "round-*/review-*.md"],
+      "verdict": { "values": ["APPROVE", "ESCALATE"], "pass": ["APPROVE"], "stop": { "ESCALATE": "escalated" } },
+      "escalateOptions": ["approve", "reject", "another-round"]
+    }
+  ],
+  "gate": {
+    "script": "factory/checks.sh",
+    "guardedPaths": [],
+    "regression": { "required": false }
+  },
+  "outputs": {
+    "pr": "draft",
+    "prBodyFrom": ["decision.md", "spec.md"],
+    "notes": [],
+    "report": {
+      "enabled": true,
+      "narrator": "narrator",
+      "commands": [
+        ["delivery-lens", "extract", "--repo", "{worktree}", "--base", "{base}", "--head", "{head}", "--out", "{jobDir}/lens.json"],
+        ["delivery-lens", "render", "--extraction", "{jobDir}/lens.json", "--context", "{jobDir}", "--out-dir", "{jobDir}"]
+      ]
+    }
+  }
+}

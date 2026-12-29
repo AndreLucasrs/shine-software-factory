@@ -1,0 +1,109 @@
+{
+  "$schema": "../schema/factory.schema.json",
+  "id": "sustentacao",
+  "version": 1,
+  "title": "Sustentação (bugfix)",
+  "description": "Bug → triagem → reprodução (teste que falha) → causa raiz → correção → gate com teste de regressão (falha no base, passa no job) → revisão → aprovação → PR em rascunho + nota de causa raiz.",
+  "inputs": {
+    "card": { "required": true, "description": "Relato do bug: comportamento atual, esperado, passos, ambiente, logs (sem segredos)." }
+  },
+  "roles": {
+    "triage": { "prompt": "roles/triage.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" },
+    "reproducer": { "prompt": "roles/reproducer.md", "agent": "codex", "model": null, "access": "tests-only", "family": "openai" },
+    "root-cause": { "prompt": "roles/root-cause.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" },
+    "builder": { "prompt": "roles/builder.md", "agent": "codex", "model": null, "access": "write", "family": "openai" },
+    "reviewer-code": { "prompt": "roles/reviewer-code.md", "agent": "antigravity", "model": null, "access": "read-only", "family": "google" },
+    "reviewer-security": { "prompt": "roles/reviewer-security.md", "agent": "antigravity", "model": null, "access": "read-only", "family": "google" },
+    "approver": { "prompt": "roles/approver.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" },
+    "narrator": { "prompt": "roles/narrator.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" }
+  },
+  "stages": [
+    {
+      "id": "triage",
+      "kind": "agent",
+      "title": "Triagem",
+      "role": "triage",
+      "artifact": "triage.md",
+      "verdict": { "values": ["ACCEPT", "NEEDS_INFO", "REJECT"], "pass": ["ACCEPT"], "stop": { "NEEDS_INFO": "needs_info", "REJECT": "rejected" } },
+      "fields": ["SEVERITY", "RISK", "SURFACES"],
+      "surfaces": ["security"]
+    },
+    {
+      "id": "reproduce",
+      "kind": "agent",
+      "title": "Reprodução",
+      "role": "reproducer",
+      "artifact": "repro.md",
+      "reads": ["triage.md"],
+      "verdict": { "values": ["REPRODUCED", "NOT_REPRODUCED"], "pass": ["REPRODUCED"], "stop": { "NOT_REPRODUCED": "not_reproduced" } },
+      "fields": ["TEST_FILES", "TEST_COMMAND"]
+    },
+    {
+      "id": "root-cause",
+      "kind": "agent",
+      "title": "Causa raiz",
+      "role": "root-cause",
+      "artifact": "root-cause.md",
+      "reads": ["triage.md", "repro.md"],
+      "verdict": { "values": ["FOUND", "UNKNOWN"], "pass": ["FOUND"], "stop": { "UNKNOWN": "escalated" } }
+    },
+    {
+      "id": "rounds",
+      "kind": "loop",
+      "title": "Fix → Gate → Review",
+      "maxRounds": 3,
+      "steps": [
+        {
+          "id": "build",
+          "kind": "agent",
+          "title": "Correção",
+          "role": "builder",
+          "artifact": "round-{round}/build.md",
+          "reads": ["triage.md", "repro.md", "root-cause.md"],
+          "verdict": { "values": ["DONE", "BLOCKED"], "pass": ["DONE"], "stop": { "BLOCKED": "escalated" } },
+          "onFail": "stop"
+        },
+        { "id": "gate", "kind": "gate", "title": "Gate + regressão" },
+        {
+          "id": "review",
+          "kind": "review",
+          "title": "Review",
+          "reviewers": [
+            { "role": "reviewer-code", "when": "always" },
+            { "role": "reviewer-security", "when": "surface:security" }
+          ],
+          "reads": ["repro.md", "root-cause.md", "round-{round}/build.md"],
+          "verdict": { "values": ["PASS", "CHANGES"], "pass": ["PASS"] }
+        }
+      ]
+    },
+    {
+      "id": "approve",
+      "kind": "decision",
+      "title": "Aprovação",
+      "role": "approver",
+      "artifact": "decision.md",
+      "reads": ["triage.md", "repro.md", "root-cause.md", "round-*/build.md", "round-*/gate.txt", "round-*/review-*.md"],
+      "verdict": { "values": ["APPROVE", "ESCALATE"], "pass": ["APPROVE"], "stop": { "ESCALATE": "escalated" } },
+      "escalateOptions": ["approve", "reject", "another-round"]
+    }
+  ],
+  "gate": {
+    "script": "factory/checks.sh",
+    "guardedPaths": [],
+    "regression": { "required": true, "command": null }
+  },
+  "outputs": {
+    "pr": "draft",
+    "prBodyFrom": ["decision.md", "root-cause.md", "repro.md"],
+    "notes": ["root-cause.md"],
+    "report": {
+      "enabled": true,
+      "narrator": "narrator",
+      "commands": [
+        ["delivery-lens", "extract", "--repo", "{worktree}", "--base", "{base}", "--head", "{head}", "--out", "{jobDir}/lens.json"],
+        ["delivery-lens", "render", "--extraction", "{jobDir}/lens.json", "--context", "{jobDir}", "--out-dir", "{jobDir}"]
+      ]
+    }
+  }
+}

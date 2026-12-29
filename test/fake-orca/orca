@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+// Orca FALSO para testes. Grava cada chamada em $FAKE_ORCA_LOG (jsonl) e simula workers:
+// no worker-start lê o spec da Task (linhas Factory-*), escreve o artefato com o veredito do
+// cenário ($FAKE_ORCA_SCENARIO), aplica arquivos/commits na worktree e marca a Task completed
+// com uma mensagem worker_done. Estado em $FAKE_ORCA_STATE (um arquivo por Task: sem corrida
+// entre workers em paralelo).
+import { execFileSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+
+const argv = process.argv.slice(2)
+const STATE = process.env.FAKE_ORCA_STATE
+if (!STATE) {
+  process.stderr.write('error: FAKE_ORCA_STATE não definido\n')
+  process.exit(9)
+}
+for (const d of ['tasks', 'counters', 'gates', 'runs']) mkdirSync(join(STATE, d), { recursive: true })
+if (process.env.FAKE_ORCA_LOG) appendFileSync(process.env.FAKE_ORCA_LOG, JSON.stringify(argv) + '\n')
+
+const flag = (name) => {
+  const i = argv.indexOf(name)
+  return i >= 0 ? argv[i + 1] : undefined
+}
+const ok = (result) => {
+  // Como o real: --full imprime o JSON indentado, em várias linhas.
+  process.stdout.write(JSON.stringify({ id: 'req', ok: true, result }, null, process.argv.includes('--full') ? 2 : 0) + '\n')
+  process.exit(0)
+}
+const fail = (code, msg) => {
+  process.stderr.write(`error: ${code}: ${msg}\n`)
+  process.exit(1)
+}
+const id = (p) => `${p}_${randomBytes(4).toString('hex')}`
+const taskFile = (t) => join(STATE, 'tasks', `${t}.json`)
+const readTask = (t) => JSON.parse(readFileSync(taskFile(t), 'utf8'))
+const writeTask = (t) => writeFileSync(taskFile(t.id), JSON.stringify(t))
+const scenario = process.env.FAKE_ORCA_SCENARIO ? JSON.parse(readFileSync(process.env.FAKE_ORCA_SCENARIO, 'utf8')) : {}
+const git = (cwd, args) => execFileSync('git', ['-c', 'user.name=Fake Worker', '-c', 'user.email=worker@example.invalid', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+
+const DEFAULT_VERDICT = {
+  intake: 'ACCEPT', triage: 'ACCEPT', spec: 'READY', builder: 'DONE', reproducer: 'REPRODUCED',
+  'root-cause': 'FOUND', approver: 'APPROVE',
+}
+
+function nextEntry(role) {
+  const list = scenario.roles?.[role] ?? []
+  const counter = join(STATE, 'counters', role)
+  const n = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0
+  writeFileSync(counter, String(n + 1))
+  const entry = list.length ? list[Math.min(n, list.length - 1)] : {}
+  return { verdict: DEFAULT_VERDICT[role] ?? (role.startsWith('reviewer') ? 'PASS' : 'DONE'), ...entry }
+}
+
+function header(spec, key) {
+  const m = new RegExp(`^Factory-${key}: (.*)$`, 'm').exec(spec)
+  return m ? m[1].trim() : null
+}
+
+function simulate(task) {
+  const role = header(task.spec, 'Role')
+  const artifact = header(task.spec, 'Artifact')
+  const wt = header(task.spec, 'Worktree')
+  const e = nextEntry(role)
+  if (e.files) {
+    for (const [f, content] of Object.entries(e.files)) {
+      mkdirSync(dirname(join(wt, f)), { recursive: true })
+      writeFileSync(join(wt, f), content)
+    }
+    if (e.commit !== false && git(wt, ['status', '--porcelain']).trim()) {
+      git(wt, ['add', '-A'])
+      git(wt, ['commit', '-q', '-m', e.commitMessage ?? `${role}: change`])
+    }
+  }
+  if (e.mutate) writeFileSync(join(wt, 'stray-change.txt'), 'reviewer was here\n')
+  // Arquivos extras na pasta do job (ao lado do artefato), como o narrative.json do narrador.
+  for (const [f, content] of Object.entries(e.jobFiles ?? {})) {
+    mkdirSync(dirname(join(dirname(artifact), f)), { recursive: true })
+    writeFileSync(join(dirname(artifact), f), typeof content === 'string' ? content : JSON.stringify(content))
+  }
+  if (!e.noArtifact) {
+    mkdirSync(dirname(artifact), { recursive: true })
+    const lines = [`# ${role}`, '', '## Resumo', `- simulado pelo fake orca (${role})`, '']
+    if (e.findings) lines.push('## Findings', ...e.findings.map((f) => `- ${f}`), '')
+    lines.push('```', 'VERDICT: EXAMPLE_IGNORED', '```', '')
+    if (e.verdict) lines.push(`VERDICT: ${e.verdict}`)
+    for (const [k, v] of Object.entries(e.fields ?? {})) lines.push(`${k}: ${v}`)
+    writeFileSync(artifact, lines.join('\n') + '\n')
+  }
+  return e
+}
+
+// Como o Orca real: a Run fica presa ao terminal que a criou (ORCA_TERMINAL_HANDLE); de outro
+// terminal as mudanças falham com consumer_fenced até um run-use.
+const caller = process.env.ORCA_TERMINAL_HANDLE ?? 'term_default'
+const runFile = (r) => join(STATE, 'runs', `${r}.json`)
+function fence(runId) {
+  if (!runId || !existsSync(runFile(runId))) return
+  const owner = JSON.parse(readFileSync(runFile(runId), 'utf8')).coordinator
+  if (owner !== caller) fail('consumer_fenced', `This caller is not bound to Run ${runId}, which is bound to ${owner}.`)
+}
+const runOfTask = (t) => (existsSync(taskFile(t)) ? readTask(t).run : null)
+
+const [group, cmd] = argv
+if (group === 'worktree' && cmd === 'create') {
+  const repo = flag('--repo').replace(/^path:/, '')
+  const path = join(dirname(repo), `${basename(repo)}-${flag('--name')}`)
+  git(repo, ['worktree', 'add', '-q', '-b', flag('--branch'), path, flag('--base-branch')])
+  ok({ worktree: { path, branch: flag('--branch') } })
+}
+if (group !== 'orchestration') fail('unknown', argv.join(' '))
+
+switch (cmd) {
+  case 'run-create': {
+    if (process.env.FAKE_ORCA_FAIL === 'run-create') fail('runtime_unavailable', 'Orca is not running')
+    const runId = id('run')
+    writeFileSync(runFile(runId), JSON.stringify({ coordinator: caller }))
+    ok({ runId, objective: flag('--objective') })
+  }
+  case 'run-use': {
+    if (!existsSync(runFile(flag('--id')))) fail('run_not_found', flag('--id'))
+    writeFileSync(runFile(flag('--id')), JSON.stringify({ coordinator: caller }))
+    ok({ runId: flag('--id') })
+  }
+  case 'worker-stop': {
+    const t = readdirSync(join(STATE, 'tasks')).map((f) => JSON.parse(readFileSync(join(STATE, 'tasks', f), 'utf8'))).find((x) => x.dispatchId === flag('--dispatch'))
+    if (t) writeTask({ ...t, stopped: true })
+    ok({ dispatchId: flag('--dispatch'), processAction: 'closed_agent_terminal' })
+  }
+  case 'task-create': {
+    fence(flag('--run'))
+    const t = {
+      id: id('task'),
+      run: flag('--run'),
+      title: flag('--task-title'),
+      displayName: flag('--display-name'),
+      deps: JSON.parse(flag('--deps') ?? '[]'),
+      spec: readFileSync(flag('--spec-file'), 'utf8'),
+      status: 'ready',
+      created: Date.now(),
+    }
+    writeTask(t)
+    ok({ taskId: t.id, status: t.status })
+  }
+  case 'worker-start': {
+    fence(flag('--run'))
+    const t = readTask(flag('--task'))
+    const dispatchId = id('dsp')
+    t.status = 'dispatched'
+    t.dispatchId = dispatchId
+    t.agent = flag('--agent')
+    t.model = flag('--model') ?? null
+    t.worktree = flag('--worktree')
+    const e = simulate(t)
+    if (e.exit) {
+      // Worker saiu sem worker_done: Task volta a ready e o coordenador recebe escalation.
+      t.status = 'ready'
+      t.messages = [{ id: id('msg'), type: 'escalation', subject: 'worker exited', payload: { taskId: t.id, dispatchId, stopReason: 'exited' } }]
+    } else {
+      t.pendingPolls = e.pendingPolls ?? 0
+      t.finalStatus = e.outcome === 'failed' ? 'failed' : 'completed'
+      if (!t.pendingPolls) t.status = t.finalStatus
+      t.messages = [{ id: id('msg'), type: 'worker_done', payload: { taskId: t.id, dispatchId, outcome: e.outcome ?? 'succeeded' } }]
+    }
+    writeTask(t)
+    ok({ dispatch: { id: dispatchId }, taskId: t.id, agent: t.agent, status: 'ready' })
+  }
+  case 'task-list': {
+    // Orca instável: as primeiras N consultas falham (FAKE_ORCA_FLAKY_TASKLIST=N).
+    const flaky = Number(process.env.FAKE_ORCA_FLAKY_TASKLIST ?? 0)
+    const fc = join(STATE, 'counters', '__tasklist')
+    const seen = existsSync(fc) ? Number(readFileSync(fc, 'utf8')) : 0
+    writeFileSync(fc, String(seen + 1))
+    if (seen < flaky) fail('runtime_unavailable', 'Orca restarting')
+    const run = flag('--run')
+    const tasks = readdirSync(join(STATE, 'tasks'))
+      .map((f) => JSON.parse(readFileSync(join(STATE, 'tasks', f), 'utf8')))
+      .filter((t) => t.run === run)
+      .sort((a, b) => a.created - b.created)
+    for (const t of tasks) {
+      if (t.status === 'dispatched' && t.pendingPolls > 0) {
+        t.pendingPolls--
+        if (t.pendingPolls === 0) t.status = t.finalStatus
+        writeTask(t)
+      }
+    }
+    ok({ tasks: tasks.map(({ id, status, title, agent }) => ({ id, status, title, agent })) })
+  }
+  case 'check': {
+    const run = flag('--run')
+    const msgs = readdirSync(join(STATE, 'tasks'))
+      .map((f) => JSON.parse(readFileSync(join(STATE, 'tasks', f), 'utf8')))
+      .filter((t) => t.run === run)
+      .flatMap((t) => t.messages ?? [])
+    ok({ messages: msgs })
+  }
+  case 'task-update': {
+    fence(runOfTask(flag('--id')))
+    const t = readTask(flag('--id'))
+    t.status = flag('--status')
+    t.result = flag('--result') ?? null
+    writeTask(t)
+    ok({ taskId: t.id, status: t.status })
+  }
+  case 'gate-create': {
+    fence(runOfTask(flag('--task')))
+    const g = { id: id('gate'), task: flag('--task'), question: flag('--question'), options: JSON.parse(flag('--options') ?? '[]'), status: 'pending' }
+    writeFileSync(join(STATE, 'gates', `${g.id}.json`), JSON.stringify(g))
+    ok({ gate: g })
+  }
+  case 'gate-resolve': {
+    const f = join(STATE, 'gates', `${flag('--id')}.json`)
+    if (!existsSync(f)) fail('not_found', flag('--id'))
+    const g = JSON.parse(readFileSync(f, 'utf8'))
+    Object.assign(g, { status: 'resolved', resolution: flag('--resolution') })
+    writeFileSync(f, JSON.stringify(g))
+    ok({ gateId: g.id, taskId: g.task, status: g.status })
+  }
+  case 'gate-list': {
+    // Como o real: a visão concisa não traz resolution; --full traz (com nomes snake_case).
+    const full = argv.includes('--full')
+    const gates = readdirSync(join(STATE, 'gates')).map((f) => JSON.parse(readFileSync(join(STATE, 'gates', f), 'utf8')))
+      .filter((g) => !flag('--run') || runOfTask(g.task) === flag('--run'))
+      .map((g) => (full ? { id: g.id, task_id: g.task, question: g.question, options: JSON.stringify(g.options), status: g.status, resolution: g.resolution ?? null } : { id: g.id, taskId: g.task, status: g.status, question: g.question, options: JSON.stringify(g.options) }))
+    ok({ gates })
+  }
+  default:
+    fail('unknown_command', cmd)
+}
