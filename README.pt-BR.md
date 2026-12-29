@@ -1,6 +1,6 @@
 # orca-software-factory
 
-[English](README.md) | Português
+[English](README.md) | Português · [Instalação](#instalação) · [Uso](#uso) · [Referência](docs/reference.md) · [Estados do job](docs/reference.md#job-states) · [Proteções](docs/reference.md#safeguards)
 
 **Entra um card, sai uma PR em rascunho.** Agentes fazem cada etapa dentro do [Orca](https://github.com/stablyai/orca), um script do seu branch base decide se o código passa, e você só entra quando é preciso decidir.
 

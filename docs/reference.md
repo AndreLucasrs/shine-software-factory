@@ -1,19 +1,65 @@
 # Reference
 
-[README](../README.md)
+[← README](../README.md) · [Job states](#job-states) · [Factory format](#factory-format) · [New types](#new-types) · [One step in Orca](#one-step-in-orca) · [Artifacts](#artifacts) · [Following a job](#following-a-job) · [Safeguards](#safeguards) · [Known gaps](#known-gaps) · [Tests](#tests)
 
+## Job states
+
+```mermaid
+flowchart LR
+    start([factory run]) --> R[running]
+    R --> A([approved])
+    R --> X([rejected])
+    R --> N[needs_info]
+    R --> E[escalated]
+    R --> F[failed]
+    N -- "resume --info" --> R
+    E -- "resume --answer" --> R
+    F -- "resume" --> R
+```
+
+| Stopped at | Command | What happens |
+|---|---|---|
+| `needs_info` | `resume <job> --info "…"` (or `--info-file`) | text joins the card; restarts from the first step |
+| `escalated`, approver | `--answer approve \| reject \| another-round` | `approve` skips agents and goes to PR + report; `another-round` adds one round |
+| `escalated`, a step asked | `--answer continue --info "…"` | that step reruns with your answer |
+| `escalated`, rule broken | `--answer discard \| continue \| reject` | `discard` restores only the files that role touched (copies in `discarded/N/`) and reruns |
+| `failed` | `resume <job>` | restarts from the failed step |
+| `running`, process dead | `resume <job> --force` | restarts from the last step |
+
+You can also answer the decision in Orca (kanban or panel) and run `resume` without `--answer`. Resume works from any Orca terminal: it takes the Run over with `run-use`.
 
 ## Factory format
 
-A factory is a JSON file with roles, stages, gate and outputs. A summary of `sustentacao`:
+```mermaid
+flowchart LR
+    F[factory.json] --> R[roles<br/>prompt · agent · access]
+    F --> S[stages]
+    F --> G[gate<br/>script · guarded paths · regression]
+    F --> O[outputs<br/>PR · notes · report]
+    S --> A[agent] & L[loop] & D[decision]
+    L --> B[build] --> GT[gate] --> RV[review]
+```
+
+| Stage kind | Does |
+|---|---|
+| `agent` | one role, one artifact, one verdict |
+| `loop` | repeats its `steps` until all pass or `maxRounds` |
+| `gate` | runs the base branch script (only inside a loop) |
+| `review` | reviewers in parallel; `when: surface:security` adds one conditionally |
+| `decision` | approver; `ESCALATE` becomes an Orca decision gate |
+
+Each role writes `VERDICT: <value>` in its artifact (plus `RISK:`, `SURFACES:`, `QUESTION:`, and `## Findings` lines like `- [high] file:line text`). Access is `read-only`, `tests-only` or `write`. `title` names things in English; an optional `titles: { "pt": "…" }` translates them.
+
+<details>
+<summary>Full example (<code>sustentacao</code>, shortened)</summary>
 
 ```json
 {
   "id": "sustentacao", "version": 1, "title": "Maintenance (bugfix)", "titles": { "pt": "Sustentação (bugfix)" },
   "roles": {
-    "triage":     { "prompt": "roles/triage.md",     "agent": "claude", "model": null, "access": "read-only" },
-    "reproducer": { "prompt": "roles/reproducer.md", "agent": "codex",  "model": null, "access": "tests-only" },
-    "builder":    { "prompt": "roles/builder.md",    "agent": "codex",  "model": null, "access": "write" },
+    "triage":     { "prompt": "roles/triage.md",     "agent": "claude", "access": "read-only" },
+    "reproducer": { "prompt": "roles/reproducer.md", "agent": "codex",  "access": "tests-only" },
+    "builder":    { "prompt": "roles/builder.md",    "agent": "codex",  "access": "write" },
     "reviewer-code": { "prompt": "roles/reviewer-code.md", "agent": "antigravity", "access": "read-only" }
   },
   "stages": [
@@ -34,103 +80,80 @@ A factory is a JSON file with roles, stages, gate and outputs. A summary of `sus
 }
 ```
 
-- **Stages** (`kind`): `agent` (one role, one artifact, one verdict), `loop` (repeats `steps` until everything passes or `maxRounds`), `gate` (script, only inside a loop), `review` (reviewers in parallel, with `when: surface:<name>`), `decision` (approver; `ESCALATE` becomes an Orca decision gate).
-- **Verdict**: each role writes a `VERDICT: <value>` line in its artifact (plus fields such as `RISK:`, `SURFACES:`, `QUESTION:`, and findings under `## Findings` as `- [high] file:line text`). The engine reads that; `worker_done` is only a summary.
-- **Access**: `read-only` (the engine fails the step if the tree changes), `tests-only` (test files only), `write`.
-- **Titles**: `title` (English) names the factory and each stage; an optional `titles` map (`{ "pt": "…", "ja": "…" }`) gives the title per CLI language. Orca task titles and the CLI use it; ids never change.
-- Validation runs on load and points at the failing path (`$.stages[2].steps[2].reviewers[1].when: …`). It also checks for unknown roles, verdicts outside `values`, reviewers with write access, loops without a builder and missing prompts.
+Validation runs on load and names the failing path (`$.stages[2].steps[2].reviewers[1].when: …`).
 
-## Adding a new type
+</details>
 
-1. Create `factories/<type>.json` (or `<repo>/factory/factories/<type>.json`, which takes precedence and is guarded by the gate) and its prompts in `roles/` (in the repo: `<repo>/factory/roles/`).
-2. Run `factory plan --type <type> --card x` to see the validation result and the plan.
+## New types
 
-Examples the format already supports:
+Put `<type>.json` in `<repo>/factory/factories/` and its prompts in `<repo>/factory/roles/`, then check it with `factory plan --type <type> --card x`.
 
-| Type | How to build it |
+| Type | Recipe |
 |---|---|
-| Security / dependency fix | entry flags `security`; `reviewer-security` with `when: always`; `guardedPaths` with `.github/workflows`; `regression.required` if there is a reproducible exploit |
-| Refactor with guarded tests | `guardedPaths: ["tests", "test"]` in the gate: the builder cannot touch existing tests, which must keep passing |
-| Spike | read-only `agent` stages that write `report.md`; no loop; `outputs.pr: "none"`, `notes: ["report.md"]` |
-| Review only | a loop without a builder is not allowed; use read-only `agent` review stages and `outputs.pr: "none"` |
+| Security fix | entry flags `security`; `reviewer-security` with `when: always`; guard `.github/workflows` |
+| Refactor | `guardedPaths: ["tests"]`: existing tests can't change and must keep passing |
+| Spike | read-only `agent` stages writing `report.md`; no loop; `outputs.pr: "none"` |
+| Review only | read-only `agent` stages; `outputs.pr: "none"` |
 
-## Resuming a stopped job
+## One step in Orca
 
-`factory resume <job>` continues in the same Run and the same worktree, from where the job stopped (`job.json` keeps the position, the context and the pending decision in `pending`).
+```mermaid
+sequenceDiagram
+    participant F as factory
+    participant O as Orca
+    participant W as Agent (worker)
+    F->>O: task-create (spec of the step)
+    F->>O: worker-start --agent <role's agent>
+    O->>W: starts it in the job worktree
+    W-->>W: writes the artifact with VERDICT
+    W->>O: worker_done
+    F->>O: task-list (until completed)
+    F-->>F: reads VERDICT, checks the tree, next step
+```
 
-| Stopped at | How to resume | What happens |
-|---|---|---|
-| `needs_info`, `not_reproduced` | `--info "<text>"` or `--info-file <file>` | the text is added to the card as "additional information" and the job restarts from the first stage |
-| `escalated` (approver or rounds exhausted) | `--answer approve \| reject \| another-round` | `approve` approves without calling an agent (`approvedBy: human`) and moves on to PR and report; `another-round` adds a round to the limit and the builder gets the open items and the `--info`, if any |
-| `escalated` (a stage asked for help, e.g. spec `BLOCKED`) | `--answer continue --info "<answer>"` | the same stage runs again with the answer |
-| `escalated` (a role changed what it was not allowed to) | `--answer discard \| continue \| reject` | `discard` puts back only the files that role changed (copies go to `discarded/N/` in the job folder, and its commits to a `factory-discarded/<job>-N` branch) and reruns the stage; `continue` keeps the changes and reruns |
-| `failed` | no options (or `--info`) | restarts from the failed stage |
-| `running` with a dead process | `--force` | restarts from the last stage |
+One job is one Run and one worktree (`factory/<id>`). The gate is not a worker: the engine runs `git show <base>:factory/checks.sh` itself. Every `orca` call lives in `src/orca-adapter.js` and is logged to `.tasks/orca.log`.
 
-You can also answer in Orca's decision gate (on the kanban or in the panel): without `--answer`, `resume` reads the resolution with `gate-list`. With `--answer`, it resolves the gate (`gate-resolve`) before continuing. The agents of the original run (including its `--agent` options) still apply on resume. Like `run`, `resume` must run in an Orca terminal or chat; if that is not the terminal that created the Run (the panel's, for example), it takes the Run over with `orca orchestration run-use` first, and reads gate answers with `gate-list --full`.
-
-## Artifacts (the contract delivery-lens reads)
+## Artifacts
 
 ```
-factory/jobs/<id>/            (outside git)
-  job.json                    id, type, title, card, base, head, status, rounds (+ stages, orca, roles…)
-  intake.md  spec.md          feature
+factory/jobs/<id>/          (ignored by git)
+  job.json                  status, stages, rounds, pending decision…
+  intake.md  spec.md        feature
   triage.md  repro.md  root-cause.md   bugfix
-  round-N/build.md  round-N/gate.txt  round-N/review-<role>.md
+  round-N/build.md  gate.txt  review-<role>.md
   decision.md
-  lens.json                   delivery-lens extraction
-  narrative.md, narrative.json  narrator (if the job reached code)
-  report.html                 if delivery-lens is installed
-  .tasks/                     the spec sent to each Task, and orca.log with every command issued
+  narrative.json  report.html          delivery-lens
 ```
-
-Workers write to a mirror inside the worktree (`<worktree>/factory/jobs/<id>/`, ignored by git), because sandboxed agents can usually only write inside their own directory; the engine copies it back to the canonical folder after each stage.
 
 ## Following a job
 
-- **Orca's agent kanban**: each step is a Task in the job's Run, with the worker of that role's agent; the title is `<type>/<id>: <stage>`, with the stage title in the CLI language. The gate and the human decision show up as Tasks without a worker.
-- **`factory status <job>`** and **`factory/jobs/<id>/job.json`**: status (`running`, `needs_info`, `rejected`, `not_reproduced`, `escalated`, `approved`, `failed`), rounds, verdict and agent of each stage, Run/Task/Dispatch ids, pending decision gates.
-- **Card comments**: `--tracker` comments on start, on each stage and at the end, using each tracker's CLI: `gh:<issue>[@owner/repo]` (`gh issue comment`), `gl:<iid>[@group/project]` (`glab issue note`), `az:<id>` (`az boards work-item update --discussion`, in HTML) and `jira:<KEY-1>` ([jira-cli](https://github.com/ankitpokhrel/jira-cli), `jira issue comment add`). The tracker is saved in the job, so a resume keeps commenting. The interface (`src/tracker.js`) is `comment(job, event)`; Linear and others can be added by implementing that function.
-- **Report**: if `delivery-lens` is on the PATH, the last step runs `delivery-lens extract`; if the job reached code (approved or escalated), the read-only `narrator` role reads the extraction and the diff and writes `narrative.json` (sequence flows, flowcharts, risks), which goes through `delivery-lens validate`; then `render --context <jobDir>` writes `report.html` into the job folder. Without the binary, the step is skipped.
-- **Orca panel**: [orca-software-factory-plugin](https://github.com/AndreLucasrs/orca-software-factory-plugin) lists `factory/jobs/*/job.json` (written atomically; `factory list --json` summarizes them) and shows the timeline, artifacts, report and decision buttons, which call `factory resume`.
-
-## Orca commands per step
-
-All of them live in `src/orca-adapter.js`, the only file that knows about `orca`:
-
-| When | Command |
+| Where | What you see |
 |---|---|
-| Job worktree | `orca worktree create --environment local --name factory-<id> --repo path:<repo> --base-branch <base> --branch factory/<id> --no-parent --json` |
-| Job start | `orca orchestration run-create --environment local --objective "factory <type> <id>: <title>" --json` |
-| Each agent step | `task-create --environment local --run <run> --spec-file <job>/.tasks/NN-<stage>.md --task-title … --display-name … [--deps '["<previous task>"]'] --json`, then `worker-start --environment local --run <run> --task <task> --worktree branch:factory/<id> --agent <id> [--model <m> [--effort <e>]] --json` |
-| Waiting for the worker | `task-list --environment local --run <run> --json` until the Task is `completed`/`failed`; between polls, `check --run <run> --peek --wait --types worker_done,escalation --timeout-ms 60000 --json` (only to wake up; it never consumes the inbox) |
-| Gate | no worker: `git show <base>:factory/checks.sh` → `bash` in the worktree; to show up in the Run, `task-create` + `task-update --id <task> --status completed\|failed` |
-| ESCALATE | `task-create` (human decision) + `gate-create --task <task> --question … --options '["approve","reject","another-round"]'` |
-| Status | `task-list` and `gate-list --run <run> --full` |
-| Resume from another terminal | `run-use --id <run>` |
+| Orca agent kanban | one Task per step, titled `<type>/<id>: <step>` |
+| `factory status <job>` | status, rounds, verdict and agent per step, pending decision |
+| [Orca panel](https://github.com/AndreLucasrs/orca-software-factory-plugin) | timeline, artifacts, report, decision buttons |
+| The card | `--tracker gh:<n>`, `gl:<iid>`, `az:<id>`, `jira:KEY-1` comment each step |
+| `report.html` | [delivery-lens](https://github.com/AndreLucasrs/delivery-lens) report, if installed |
 
 ## Safeguards
 
-- The gate runs the base branch copy of `factory/checks.sh` and `factory.conf`; touching `factory/` or any `GUARDED_PATHS` fails it. A factory can only add guarded paths, never remove them.
-- Secrets in the diff fail the gate, and the log shows only the file name, not the secret.
-- The regression test does not rely on the agent being honest: if the test passes on the base, or there is no new test, the gate fails.
-- The engine snapshots the whole worktree (committed or not) before and after each role. A read-only role that changes anything, or a reproducer touching non-test files, escalates the job.
-- Uncommitted work left by a writing role becomes a commit, so the PR carries what the gate checked.
-- One process per job (a lock file); Ctrl-C marks the job `failed` so it can be resumed.
-- The engine does not accept `APPROVE` if the rounds ran out without a passing gate and reviews.
-- PRs only with `--open-pr`; the engine never pushes unless you ask.
-- `resume --answer discard` deletes nothing: the role's changes are copied to the job folder and its commits kept on a `factory-discarded/…` branch.
+| Risk | Guard |
+|---|---|
+| Agent loosens the gate | the gate always comes from the base branch; touching `factory/` fails it |
+| Reviewer edits code | worktree snapshot before/after each role; any change escalates |
+| Fake bugfix | the new test must fail on the base and pass on the job branch |
+| Secrets | secrets in the diff fail the gate (the log shows only the file) |
+| Approving a red build | `APPROVE` after failed rounds turns into a decision for you |
+| Lost work | uncommitted work becomes a commit; `discard` keeps copies and a backup branch |
+| Two runs at once | a lock file per job; Ctrl-C leaves it `failed` and resumable |
+| Surprise pushes | PRs only with `--open-pr` (GitHub, GitLab, Azure DevOps; Bitbucket gets a link) |
 
 ## Known gaps
 
-- **JSON field names**: Orca's docs guarantee `{"ok":true,"result":{…}}` but not the field names (`result.run.id`? `result.runId`?). `pickId()` tries the likely ones. It works with the current Orca; if a future version renames them, only the adapter needs changing.
-- **Waiting for `worker_done` from a script**: the docs tell agents not to poll and say a watching script should use `check --peek` without `--ack`. So the engine uses `task-list` as the source of truth and `check --peek --wait` only to wake up. If Orca adds a `task-wait` or an event, swap it in `waitForTask()`.
-- **Tasks without a worker** (gate, human decision) are updated with `task-update --status` by the coordinator; the docs only show that for recovery. These calls are best effort and never bring the job down.
-- **The builder weakening the reproducer's test**: reviewers check for it, but the engine does not yet block changes to the `TEST_FILES` from `repro.md` after reproduction.
-- **PRs**: drafts are opened with each provider's CLI, picked from the remote (`FACTORY_PR_PROVIDER` overrides): GitHub (`gh pr create --draft`), GitLab (`glab mr create --draft`) and Azure DevOps (`az repos pr create --draft true`). Bitbucket has no official CLI: the engine pushes and returns the new-PR link (mark it as draft in the UI). Without the CLI installed, it also just pushes and warns. Only the GitHub path has been checked against a real repository; the others are covered by tests.
+- PRs and card comments on GitLab, Azure DevOps, Bitbucket and Jira are covered by tests only; GitHub was checked for real.
+- The builder could weaken the reproducer's test; reviewers look for it, the engine doesn't block it yet.
+- Orca doesn't document its JSON field names; the adapter reads the likely ones.
 
 ## Tests
 
-`npm test` (Node 24, `node:test`) covers schema validation, `plan`, the CLI languages, and the engine driving a fake `orca` (`test/fake-orca/orca`) that records every call and behaves like the real one where it matters (terminal-bound Runs, multi-line `--full` JSON, gate resolutions). The gate is tested in temporary git repos: guarded paths, secrets, regression fail-on-base/pass-on-job, a moving base branch, huge output and timeouts.
-
-The factory has also run against a real Orca with real agents: feature, bugfix with the regression gate, `needs_info` then resume, a review round asking for changes, and an escalation answered in Orca and resumed from another terminal. PRs and card comments on GitLab, Azure DevOps, Bitbucket and Jira are covered only by tests.
+`npm test` (Node 24): schema, plan, languages, the gate in temporary repos, and the engine driving a fake `orca` that behaves like the real one. Real runs on Orca covered feature, bugfix, `needs_info` → resume, a review round asking for changes, and an escalation answered in Orca.

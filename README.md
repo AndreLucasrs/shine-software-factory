@@ -1,6 +1,6 @@
 # orca-software-factory
 
-English | [Português](README.pt-BR.md)
+English | [Português](README.pt-BR.md) · [Install](#install) · [Use](#use) · [Reference](docs/reference.md) · [Job states](docs/reference.md#job-states) · [Safeguards](docs/reference.md#safeguards)
 
 **A card goes in, a draft PR comes out.** Agents do each step inside [Orca](https://github.com/stablyai/orca), a script from your base branch decides if the code passes, and you only step in when a decision is needed.
 
