@@ -108,8 +108,8 @@ test('init: instala gate e conf, ignora factory/jobs, não faz commit, mostra a 
   assert.equal(r.base, 'master')
   assert.ok(existsSync(join(repo, 'factory/checks.sh')))
   assert.match(readFileSync(join(repo, '.gitignore'), 'utf8'), /^factory\/jobs\/$/m)
-  assert.match(r.detection, /Stack detectada: node/)
-  assert.match(r.detection, /Testes: npm test/)
+  assert.match(r.detection, /Detected stack: node/)
+  assert.match(r.detection, /Tests: npm test/)
   assert.equal(git(repo, 'rev-list', '--count', 'HEAD').trim(), '1', 'init não faz commit')
   // idempotente: não duplica a linha do .gitignore e não sobrescreve a conf
   writeFileSync(join(repo, 'factory/factory.conf'), 'CHECK_TEST="custom"\n')
@@ -218,7 +218,7 @@ test('--lang: o worker recebe o idioma e mantém as linhas de controle; código 
   const def = loadFactory('feature')
   const job = { id: 'j', card: 'c', worktree: '/wt', base: 'main', branch: 'factory/j', jobDir: '/tmp/j', lang: 'ja' }
   const spec = buildWorkerSpec({ def, job, stage: def.stages[0], roleId: 'intake', artifactAbs: '/tmp/j/intake.md' }).text
-  assert.match(spec, /## Idioma[\s\S]*japonês \(日本語, `ja`\)[\s\S]*linhas de controle \(VERDICT/)
-  assert.doesNotMatch(buildWorkerSpec({ def, job: { ...job, lang: null }, stage: def.stages[0], roleId: 'intake', artifactAbs: '/x' }).text, /## Idioma/)
+  assert.match(spec, /## Language[\s\S]*Japanese \(日本語, `ja`\)[\s\S]*control lines \(VERDICT/)
+  assert.doesNotMatch(buildWorkerSpec({ def, job: { ...job, lang: null }, stage: def.stages[0], roleId: 'intake', artifactAbs: '/x' }).text, /## Language/)
   assert.throws(() => languageName('não é idioma'), RangeError)
 })

@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { accessSync, constants, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { fill, jobUiLang, t } from './i18n.js'
 
 export function which(bin, envPath = process.env.PATH ?? '') {
   for (const dir of envPath.split(delimiter)) {
@@ -17,10 +18,9 @@ export function which(bin, envPath = process.env.PATH ?? '') {
   return null
 }
 
-const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m))
 
 export function prBody(job, def) {
-  const parts = [`Gerado pela software factory (\`${def.id}\`, job \`${job.id}\`).`, '']
+  const parts = [t('pr.generated', { factory: def.id, job: job.id }, jobUiLang(job)), '']
   for (const f of def.outputs.prBodyFrom ?? []) {
     const p = join(job.jobDir, f)
     if (!existsSync(p)) continue
@@ -58,7 +58,7 @@ export function prCommands(job, bodyFile, { provider = 'github', remote = 'origi
       return [push, ['glab', 'mr', 'create', '--draft', '--source-branch', job.branch, '--target-branch', job.base, '--title', job.title, '--description', body, '--yes']]
     case 'azure':
       // O Azure DevOps limita a descrição a 4000 caracteres.
-      return [push, ['az', 'repos', 'pr', 'create', '--draft', 'true', '--source-branch', job.branch, '--target-branch', job.base, '--title', job.title, '--description', body.length > 4000 ? `${body.slice(0, 3900)}\n\n…(cortado; veja decision.md no job)` : body, '--output', 'json']]
+      return [push, ['az', 'repos', 'pr', 'create', '--draft', 'true', '--source-branch', job.branch, '--target-branch', job.base, '--title', job.title, '--description', body.length > 4000 ? `${body.slice(0, 3900)}\n\n${t('pr.truncated', {}, jobUiLang(job))}` : body, '--output', 'json']]
     default:
       return [push]
   }
@@ -104,31 +104,31 @@ export function openPr(job, def, { exec = spawnSync, log = () => {}, remote = 'o
     if (seen.status === 0 && /^https?:\/\//.test(String(seen.stdout).trim())) {
       const push = exec(cmds[0][0], cmds[0].slice(1), { encoding: 'utf8', cwd: job.worktree, timeout: 300_000 })
       if (push.status !== 0) return { ok: false, provider, error: String(push.stderr || push.error).trim() }
-      return { ok: true, provider, url: String(seen.stdout).trim(), note: 'a PR já existia; push feito' }
+      return { ok: true, provider, url: String(seen.stdout).trim(), note: t('pr.existed') }
     }
   }
   for (const [cmd, ...args] of cmds) {
-    log(`$ ${[cmd, ...args].map((a) => (a === body && body ? '<corpo da PR>' : a)).join(' ')}`)
+    log(`$ ${[cmd, ...args].map((a) => (a === body && body ? t('pr.bodyPlaceholder') : a)).join(' ')}`)
     const r = exec(cmd, args, { encoding: 'utf8', cwd: job.worktree, timeout: 300_000 })
     if (r.status !== 0) return { ok: false, provider, error: String(r.stderr || r.error).trim() }
     if (cmd !== 'git') return { ok: true, provider, url: prUrlFrom(provider, r.stdout) }
   }
   const link = compareUrl(provider, remoteUrl, job)
-  const why = cli ? `${cli} não encontrado` : `sem CLI para criar PR em ${provider}`
-  return { ok: true, provider, url: link, note: `push feito; ${why}: abra a PR em rascunho${link ? ` em ${link}` : ' no seu provedor'}` }
+  const why = cli ? t('pr.cliMissing', { cli }) : t('pr.noCli', { provider })
+  return { ok: true, provider, url: link, note: link ? t('pr.pushedAt', { why, link }) : t('pr.pushedProvider', { why }) }
 }
 
 export async function renderReport(job, def, { exec = spawnSync, log = () => {}, narrate = null } = {}) {
   const cfg = def.outputs.report
-  if (!cfg?.enabled || !cfg.commands?.length) return { skipped: 'desligado na fábrica' }
+  if (!cfg?.enabled || !cfg.commands?.length) return { skipped: t('report.disabled') }
   const bin = cfg.commands[0][0]
-  if (!which(bin)) return { skipped: `${bin} não encontrado no PATH` }
+  if (!which(bin)) return { skipped: t('report.binMissing', { bin }) }
   const vars = { jobDir: job.jobDir, worktree: job.worktree, base: job.base, head: job.branch }
   const run = (argv) => {
     const [cmd, ...args] = argv
     log(`$ ${[cmd, ...args].join(' ')}`)
     const r = exec(cmd, args, { encoding: 'utf8', cwd: job.worktree })
-    return r.status === 0 ? null : `${cmd} falhou: ${String(r.stderr || r.error).trim().split('\n').pop()}`
+    return r.status === 0 ? null : t('report.cmdFailed', { cmd, error: String(r.stderr || r.error).trim().split('\n').pop() })
   }
   const commands = cfg.commands.map((argv) => argv.map((a) => fill(a, vars)))
   // O relatório sai no idioma do job (o delivery-lens cai para inglês se não conhecer o código).
@@ -146,7 +146,7 @@ export async function renderReport(job, def, { exec = spawnSync, log = () => {},
     const extraction = ex && ex.includes('--out') ? ex[ex.indexOf('--out') + 1] : null
     if (file && existsSync(file)) {
       const err = run([bin, 'validate', file, ...(extraction ? ['--extraction', extraction] : [])])
-      if (err) log(`narrativa inválida, relatório sai sem ela: ${err}`)
+      if (err) log(t('report.badNarrative', { error: err }))
       else narrative = file
     }
   }
@@ -154,6 +154,6 @@ export async function renderReport(job, def, { exec = spawnSync, log = () => {},
     const err = run(narrative ? [...argv, '--narrative', narrative] : argv)
     if (err) return { skipped: err }
   }
-  if (!existsSync(join(job.jobDir, 'report.html'))) return { skipped: 'report.html não foi gerado' }
+  if (!existsSync(join(job.jobDir, 'report.html'))) return { skipped: t('report.noHtml') }
   return { file: 'report.html', narrative: narrative ? 'narrative.json' : null }
 }

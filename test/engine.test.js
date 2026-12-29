@@ -67,7 +67,7 @@ test('feature: gate falha na rodada 1, builder recebe a saída, passa na rodada 
   assert.match(read('round-2/gate.txt'), /GATE_RESULT: PASS/)
   assert.equal(readdirSync(join(job.jobDir, 'round-1')).filter((f) => f.startsWith('review-')).length, 0, 'nenhum revisor sobre build quebrado')
   const secondBuildSpec = readFileSync(flagOf(callsOf(calls, 'task-create').filter((c) => /Build/.test(flagOf(c, '--task-title')))[1], '--spec-file'), 'utf8')
-  assert.match(secondBuildSpec, /O gate falhou na rodada 1/)
+  assert.match(secondBuildSpec, /The gate failed in round 1/)
   assert.match(secondBuildSpec, /falta feature.txt/)
   // a etapa gate aparece na Run como Task atualizada pelo engine
   assert.ok(callsOf(calls, 'task-update').some((c) => flagOf(c, '--status') === 'failed'))
@@ -88,7 +88,7 @@ test('feature: rodadas esgotadas → ESCALATE com decision gate (APPROVE do apro
   assert.equal(gates.length, 1)
   assert.deepEqual(JSON.parse(flagOf(gates[0], '--options')), ['approve', 'reject', 'another-round'])
   assert.equal(job.orca.gates.length, 1)
-  assert.match(read('decision.md'), /Nota do engine/)
+  assert.match(read('decision.md'), /Engine note/)
   // achados do revisor chegam ao builder da rodada seguinte
   const builds = callsOf(calls, 'task-create').filter((c) => /Build/.test(flagOf(c, '--task-title')))
   assert.equal(builds.length, 3)
@@ -166,8 +166,8 @@ test('sustentação, caminho feliz: teste de regressão falha no base e passa co
     assert.ok(exists(f), `falta ${f}`)
   }
   const gate = read('round-1/gate.txt')
-  assert.match(gate, /falhou no base/)
-  assert.match(gate, /passou no branch do job/)
+  assert.match(gate, /failed on the base/)
+  assert.match(gate, /passed on the job branch/)
   assert.equal(job.fields.SEVERITY, 'sev2')
 })
 
@@ -184,7 +184,7 @@ test('sustentação: correção que não tem teste que falha no base não passa 
   )
   assert.equal(job.status, 'escalated')
   assert.equal(job.rounds, 3)
-  assert.match(read('round-1/gate.txt'), /PASSA no base/)
+  assert.match(read('round-1/gate.txt'), /PASSES on the base/)
 })
 
 test('sustentação: reprodutor que mexe em código de produção é barrado (tests-only)', async () => {

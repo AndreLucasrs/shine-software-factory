@@ -1,63 +1,68 @@
 ---
 name: software-factory
-description: Roda um job da software factory (feature ou sustentação/bugfix) sobre a orquestração do Orca com o CLI `factory`, e acompanha até a decisão. Use quando pedirem "roda a fábrica", "factory", "constrói esse card", "corrige esse bug pela fábrica", "abre um job de sustentação", ou colarem um card/issue/relato de bug pedindo implementação. Serve para qualquer agente coordenador (Claude, Codex, Copilot, Cursor, Antigravity, OpenCode, Pi…) num chat ou terminal do Orca, num bot do Orca ou numa automação.
+description: Runs a software factory job (feature or sustentacao/bugfix) on Orca orchestration with the `factory` CLI, and follows it to the decision. Use when asked to "run the factory", "factory", "build this card", "fix this bug through the factory", "open a maintenance job" (or the same in another language, e.g. "roda a fábrica"), or when a card/issue/bug report is pasted with a request to implement it. Works for any coordinator agent (Claude, Codex, Copilot, Cursor, Antigravity, OpenCode, Pi…) in an Orca chat or terminal, an Orca bot or an automation.
 ---
 
-# Software factory no Orca
+# Software factory on Orca
 
-Quem trabalha são os workers que o `factory` inicia (um por etapa, com o agente definido na fábrica). Você só **inicia, acompanha e relata**. Não implemente o card você mesmo.
+The work is done by the workers `factory` starts (one per stage, with the agent the factory defines). You only **start, follow and report**. Do not implement the card yourself.
 
-## Antes de começar
+## Before you start
 
-1. O Orca precisa estar aberto, com a orquestração ligada (Settings → Experimental). Confira com `orca status --json`.
-2. O repositório alvo precisa ter o gate commitado no branch base: existe `factory/checks.sh`? Se não, rode `factory init <repo>`, mostre o que ele detectou e peça para a pessoa commitar (`factory init` nunca faz commit). Não commite por ela sem pedido.
-3. Escolha o tipo: `feature` (construir algo) ou `sustentacao` (bug: precisa de teste de regressão). `factory list` mostra os tipos, inclusive os do repo em `factory/factories/`.
+1. Orca must be open, with orchestration enabled (Settings → Experimental). Check with `orca status --json`.
+2. The target repository must have the gate committed on the base branch: does `factory/checks.sh` exist? If not, run `factory init <repo>`, show what it detected and ask the person to commit (`factory init` never commits). Do not commit for them unless asked.
+3. Pick the type: `feature` (build something) or `sustentacao` (a bug: needs a regression test). `factory list` shows the types, including the repo's own in `factory/factories/`.
 
-## O card
+## The card
 
-- Se a pessoa colou o texto, use-o. Se passou só um ID/link, busque com o que houver: ferramenta MCP do tracker, ou CLI (`gh issue view <n>`, `glab issue view <n>`, `az boards work-item show --id <n>`, `jira issue view <KEY>`, `linear issue view <ID>`). Sem nenhuma, peça o texto.
-- Não invente critérios de aceite. Sem critérios, a etapa de entrada decide (pode devolver `NEEDS_INFO`).
-- Grave o card num arquivo (com sua ferramenta de arquivo, sem heredoc) e passe `--card <arquivo>`.
-- Nunca copie segredos ou dados pessoais do card para o arquivo; descreva-os.
+- If the person pasted the text, use it. If they only gave an ID/link, fetch it with whatever is available: the tracker's MCP tool, or a CLI (`gh issue view <n>`, `glab issue view <n>`, `az boards work-item show --id <n>`, `jira issue view <KEY>`, `linear issue view <ID>`). With none, ask for the text.
+- Do not invent acceptance criteria. Without criteria, the entry stage decides (it may return `NEEDS_INFO`).
+- Save the card to a file (with your file tool, not a heredoc) and pass `--card <file>`.
+- Never copy secrets or personal data from the card into the file; describe them.
 
-## Rodar
+## Language
 
-Mostre o plano primeiro quando a pessoa quiser revisar agentes/modelos:
+- The CLI answers in the person's language (`--ui-lang`, `FACTORY_UI_LANG` or the system locale; pt, en, es, de, fr, zh, ja).
+- Artifacts are written in the CLI language unless you pass `--lang <code>`. Pass `--lang` when the person asks for another language (for example, the team writes PRs in English).
+
+## Run
+
+Show the plan first when the person wants to review agents/models:
 
 ```text
-factory plan --type <tipo> --card <arquivo> --repo <repo>
+factory plan --type <type> --card <file> --repo <repo>
 ```
 
-Depois rode. Ele roda até o fim (pode levar muito tempo): rode em segundo plano, se o seu ambiente permitir, e acompanhe com `factory status`:
+Then run it. It runs to the end (it can take a long time): run it in the background if your environment allows, and follow it with `factory status`:
 
 ```text
-factory run --type <tipo> --card <arquivo> --repo <repo> [--id <ID do card>] [--agent papel=agente[:modelo]]... [--tracker gh:<issue>]
+factory run --type <type> --card <file> --repo <repo> [--id <card ID>] [--agent role=agent[:model]]... [--lang <code>] [--tracker gh:<issue>]
 ```
 
-- `--agent` só se a pessoa pedir outro agente/modelo para um papel (ex.: `--agent builder=claude`, `--agent reviewer-code=codex:<modelo>`). Por padrão a fábrica já usa famílias diferentes para builder, revisores e aprovador.
-- `--tracker gh:<issue>` comenta cada etapa na issue do GitHub. Sem ele, nada é comentado.
-- `--open-pr` só se a pessoa pediu PR. Sem ele, o job aprovado fica `approved` e você mostra como abrir.
+- `--agent` only if the person asks for another agent/model for a role (e.g. `--agent builder=claude`, `--agent reviewer-code=codex:<model>`). By default the factory already uses different families for builder, reviewers and approver.
+- `--tracker gh:<issue>` comments each stage on the GitHub issue. Without it, nothing is commented.
+- `--open-pr` only if the person asked for a PR. Without it, an approved job stays `approved` and you show how to open one.
 
-O `factory run` cria a Run, as Tasks e os workers do Orca; os workers aparecem no kanban de agentes do Orca, um por etapa. Não inicie workers você mesmo para esse job e não responda pelos workers.
+`factory run` creates the Orca Run, Tasks and workers; the workers show up on Orca's agent kanban, one per stage. Do not start workers yourself for this job and do not answer for the workers.
 
-## Acompanhar
+## Follow
 
-- `factory status <job> --repo <repo>`: status, etapa atual, veredito de cada etapa, artefatos e as Tasks da Run.
-- Artefatos em `<repo>/factory/jobs/<job>/`: `job.json`, `intake.md` ou `triage.md`/`repro.md`/`root-cause.md`, `spec.md`, `round-N/build.md`, `round-N/gate.txt`, `round-N/review-<papel>.md`, `decision.md`, e `report.html` se o `delivery-lens` estiver instalado.
+- `factory status <job> --repo <repo>`: status, current stage, verdict of each stage, artifacts and the Run's Tasks.
+- Artifacts in `<repo>/factory/jobs/<job>/`: `job.json`, `intake.md` or `triage.md`/`repro.md`/`root-cause.md`, `spec.md`, `round-N/build.md`, `round-N/gate.txt`, `round-N/review-<role>.md`, `decision.md`, and `report.html` if `delivery-lens` is installed.
 
-## Relatar o fim
+## Report the end
 
-| Status | O que dizer/fazer |
+| Status | What to say/do |
 |---|---|
-| `approved` | Resuma `decision.md`, rodadas usadas, e (sustentação) o `root-cause.md`. PR só se pedida (`--open-pr`). |
-| `escalated` | Mostre a pergunta (está em `job.json` → `orca.gates` e em `decision.md`). A resposta da pessoa vai para o decision gate: `orca orchestration gate-resolve --id <gate> --resolution <opção>`. Para outra rodada, rode de novo com a resposta acrescentada ao card. |
-| `needs_info` | Mostre as perguntas de `intake.md`/`triage.md`; com as respostas, rode de novo. |
-| `rejected` / `not_reproduced` | Mostre o motivo do artefato. |
-| `failed` | Mostre `reason` do `job.json` (worker que não reportou, artefato sem VERDICT, gate ausente…). Não repita automaticamente. |
+| `approved` | Summarize `decision.md`, the rounds used, and (bugfix) `root-cause.md`. A PR only if asked (`--open-pr`). |
+| `escalated` | Show the question (in `job.json` → `pending.question` and in `decision.md`). Pass the person's answer with `factory resume <job> --answer <option> [--info "<text>"]`, or let them answer in the Orca decision gate and then run `factory resume <job>`. |
+| `needs_info` | Show the questions from `intake.md`/`triage.md`; with the answers, run `factory resume <job> --info "<answers>"`. |
+| `rejected` / `not_reproduced` | Show the reason from the artifact. |
+| `failed` | Show `reason` from `job.json` (a worker that did not report, an artifact without VERDICT, a missing gate…). Do not retry automatically; `factory resume <job>` retries from the failed stage when the person asks. |
 
-## Não faça
+## Do not
 
-- Não edite `factory/`, `.gitignore` nem a fábrica para um job passar.
-- Não faça push, merge nem abra PR sem pedido.
-- Não rode `orca orchestration reset` nem pare workers de outros jobs.
-- Não consuma a caixa de correio da Run do job com `orca orchestration check` sem `--peek`: quem acompanha a Run é o `factory`.
+- Do not edit `factory/`, `.gitignore` or the factory to make a job pass.
+- Do not push, merge or open a PR without being asked.
+- Do not run `orca orchestration reset` or stop other jobs' workers.
+- Do not consume the job Run's inbox with `orca orchestration check` without `--peek`: `factory` is the one following the Run.

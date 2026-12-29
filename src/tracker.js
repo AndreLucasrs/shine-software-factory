@@ -7,19 +7,20 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { t } from './i18n.js'
 
 export const noopTracker = { name: 'noop', async comment() {} }
 
 export function formatComment(job, event) {
   const head = `**factory \`${job.type}\`** · job \`${job.id}\``
   const parts = [head, '', event.message]
-  if (event.kind === 'end') parts.push('', `Status: \`${job.status}\` · rodadas: ${job.rounds} · artefatos: \`factory/jobs/${job.id}/\``)
+  if (event.kind === 'end') parts.push('', t('tracker.end', { status: job.status, rounds: job.rounds, dir: `factory/jobs/${job.id}/` }))
   return parts.join('\n')
 }
 
 // gh issue comment <n> [--repo owner/name] --body-file <arquivo>
 export function ghIssueTracker({ issue, repo = null, exec = spawnSync, events = ['start', 'stage', 'end'] }) {
-  if (!/^\d+$/.test(String(issue))) throw new Error(`tracker gh: número de issue inválido: ${issue}`)
+  if (!/^\d+$/.test(String(issue))) throw new Error(t('tracker.badIssue', { issue }))
   return {
     name: `gh:${issue}${repo ? `@${repo}` : ''}`,
     commandFor(bodyFile) {
@@ -33,7 +34,7 @@ export function ghIssueTracker({ issue, repo = null, exec = spawnSync, events = 
         writeFileSync(file, formatComment(job, event))
         const [cmd, ...args] = this.commandFor(file)
         const r = exec(cmd, args, { encoding: 'utf8', timeout: 60_000 })
-        if (r.status !== 0) throw new Error(String(r.stderr || r.error || 'gh falhou').trim())
+        if (r.status !== 0) throw new Error(String(r.stderr || r.error || t('tracker.cliFailed', { cli: 'gh' })).trim())
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
@@ -55,7 +56,7 @@ export function cliTracker({ name, bin, argv, exec = spawnSync, events = ['start
         writeFileSync(file, text)
         const [cmd, ...args] = this.commandFor(text, file)
         const r = exec(cmd, args, { encoding: 'utf8', timeout: 60_000 })
-        if (r.status !== 0) throw new Error(String(r.stderr || r.error || `${bin} falhou`).trim())
+        if (r.status !== 0) throw new Error(String(r.stderr || r.error || t('tracker.cliFailed', { cli: bin })).trim())
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
@@ -85,5 +86,5 @@ export function trackerFromSpec(spec, opts = {}) {
   if (m) return cliTracker({ name: spec, bin: 'az', argv: (text) => ['boards', 'work-item', 'update', '--id', m[1], '--discussion', text, '--output', 'none'], format: markdownToHtml, ...opts })
   m = /^jira:([A-Z][A-Z0-9_]+-\d+)$/.exec(spec)
   if (m) return cliTracker({ name: spec, bin: 'jira', argv: (text) => ['issue', 'comment', 'add', m[1], text, '--no-input'], ...opts })
-  throw new Error(`--tracker desconhecido: "${spec}". Use noop, gh:<issue>[@owner/repo], gl:<iid>[@grupo/projeto], az:<id> ou jira:<CHAVE-1>`)
+  throw new Error(t('tracker.unknown', { spec }))
 }

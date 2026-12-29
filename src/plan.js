@@ -1,6 +1,7 @@
-// factory plan: mostra, sem executar nada, a Run, as Tasks e os comandos do Orca que o engine emitiria.
+// factory plan: shows, without running anything, the Run, Tasks and Orca commands the engine would issue.
 import { makeArgs } from './orca-adapter.js'
 import { cardTitle, slugify } from './job.js'
+import { t, titleOf } from './i18n.js'
 
 const q = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)
 export const shellJoin = (argv) => argv.map(q).join(' ')
@@ -16,8 +17,8 @@ export function buildPlan({ def, card, repo = '<repo>', base = '<base>', id, env
   let prevTask = null
   const orca = (argv) => ['orca', ...argv]
 
-  steps.push({ kind: 'setup', title: 'Worktree do job', commands: [orca(args.worktreeCreate({ repo, name: `factory-${jobId}`, branch, base }))] })
-  steps.push({ kind: 'setup', title: 'Run do job', commands: [orca(args.runCreate({ objective: `factory ${def.id} ${jobId}: ${cardTitle(card)}` }))] })
+  steps.push({ kind: 'setup', title: t('plan.worktree'), commands: [orca(args.worktreeCreate({ repo, name: `factory-${jobId}`, branch, base }))] })
+  steps.push({ kind: 'setup', title: t('plan.run'), commands: [orca(args.runCreate({ objective: `factory ${def.id} ${jobId}: ${cardTitle(card)}` }))] })
 
   const agentStep = (stage, roleId, round, deps) => {
     const role = def.roles[roleId]
@@ -28,7 +29,7 @@ export function buildPlan({ def, card, repo = '<repo>', base = '<base>', id, env
       .replaceAll('{role}', roleId)
     steps.push({
       kind: 'agent',
-      title: `${stage.title ?? stage.id}${round ? ` (rodada ${round})` : ''} — ${roleId}`,
+      title: `${titleOf(stage)}${round ? ` ${t('plan.round', { round })}` : ''} — ${roleId}`,
       role: roleId,
       agent: role.agent,
       model: role.model ?? null,
@@ -37,15 +38,15 @@ export function buildPlan({ def, card, repo = '<repo>', base = '<base>', id, env
       verdicts: stage.verdict.values,
       pass: stage.verdict.pass,
       commands: [
-        orca(args.taskCreate({ runId, specFile, title: `${def.id}/${jobId}: ${stage.title ?? stage.id}${round ? ` r${round}` : ''}`, displayName: roleId === stage.role ? stage.title ?? stage.id : `${stage.title ?? stage.id}: ${roleId}`, deps })),
+        orca(args.taskCreate({ runId, specFile, title: `${def.id}/${jobId}: ${titleOf(stage)}${round ? ` r${round}` : ''}`, displayName: roleId === stage.role ? titleOf(stage) : `${titleOf(stage)}: ${roleId}`, deps })),
         orca(args.workerStart({ runId, taskId: taskVar, worktree: `branch:${branch}`, agent: role.agent, model: role.model, effort: role.effort })),
         orca(args.taskList({ runId })),
         orca(args.checkPeek({ runId, timeoutMs: 60000 })),
       ],
       notes: [
-        'espera: task-list até a Task ficar completed/failed; check --peek --wait só acorda o laço',
-        role.access === 'read-only' ? 'confere: HEAD e git status iguais antes/depois' : role.access === 'tests-only' ? 'confere: só arquivos de teste mudaram' : null,
-        `lê ${artifact}: VERDICT ∈ {${stage.verdict.values.join(', ')}}, segue se ∈ {${stage.verdict.pass.join(', ')}}`,
+        t('plan.noteWait'),
+        role.access === 'read-only' ? t('plan.noteReadOnly') : role.access === 'tests-only' ? t('plan.noteTestsOnly') : null,
+        t('plan.noteVerdict', { artifact, values: stage.verdict.values.join(', '), pass: stage.verdict.pass.join(', ') }),
       ].filter(Boolean),
     })
     return taskVar
@@ -57,33 +58,33 @@ export function buildPlan({ def, card, repo = '<repo>', base = '<base>', id, env
       if (stage.kind === 'decision') {
         steps.push({
           kind: 'escalate',
-          title: 'Se ESCALATE (ou rodadas esgotadas): decision gate para a pessoa',
+          title: t('plan.escalate'),
           commands: [
-            orca(args.taskCreate({ runId, specFile: `${jobDir}/.tasks/NN-human-decision.md`, title: `${def.id}/${jobId}: Decisão humana`, displayName: 'Decisão humana', deps: [prevTask] })),
-            orca(args.gateCreate({ taskId: '<task:human-decision>', question: '<pergunta do aprovador>', options: stage.escalateOptions ?? ['approve', 'reject'] })),
+            orca(args.taskCreate({ runId, specFile: `${jobDir}/.tasks/NN-human-decision.md`, title: `${def.id}/${jobId}: ${t('task.humanDecision')}`, displayName: t('task.humanDecision'), deps: [prevTask] })),
+            orca(args.gateCreate({ taskId: '<task:human-decision>', question: t('plan.approverQuestion'), options: stage.escalateOptions ?? ['approve', 'reject'] })),
           ],
         })
       }
     } else if (stage.kind === 'loop') {
-      steps.push({ kind: 'loop', title: `${stage.title ?? stage.id}: até ${stage.maxRounds} rodada(s); abaixo, a rodada 1`, commands: [] })
+      steps.push({ kind: 'loop', title: `${titleOf(stage)}: ${t('plan.loop', { n: stage.maxRounds })}`, commands: [] })
       for (const step of stage.steps) {
         if (step.kind === 'agent') prevTask = agentStep(step, step.role, 1, prevTask ? [prevTask] : [])
         else if (step.kind === 'gate') {
           const env = [
             `FACTORY_REGRESSION=${def.gate.regression?.required ? 1 : 0}`,
-            ...(def.gate.regression?.command ? [`FACTORY_REGRESSION_CMD=${def.gate.regression.command}`] : def.gate.regression?.required ? ['FACTORY_REGRESSION_CMD=<TEST_COMMAND do repro.md, se houver>'] : []),
+            ...(def.gate.regression?.command ? [`FACTORY_REGRESSION_CMD=${def.gate.regression.command}`] : def.gate.regression?.required ? [`FACTORY_REGRESSION_CMD=${t('plan.regressionCmd')}`] : []),
             ...(def.gate.guardedPaths?.length ? [`FACTORY_EXTRA_GUARDED=${def.gate.guardedPaths.join(' ')}`] : []),
           ]
           steps.push({
             kind: 'gate',
-            title: `${step.title ?? 'Gate'} (rodada 1) — engine, não agente`,
+            title: `${step.title ? titleOf(step) : 'Gate'} ${t('plan.gateTitle')}`,
             commands: [
               ['git', '-C', repo, 'show', `${base}:${def.gate.script ?? 'factory/checks.sh'}`, '>', '<tmp>/checks.sh'],
               ['env', ...env, 'bash', '<tmp>/checks.sh', base],
               orca(args.taskCreate({ runId, specFile: `${jobDir}/.tasks/NN-gate.md`, title: `${def.id}/${jobId}: Gate r1`, displayName: 'Gate', deps: prevTask ? [prevTask] : [] })),
               orca(args.taskUpdate({ runId, taskId: '<task:gate-r1>', status: 'completed|failed', result: 'GATE OK' })),
             ],
-            notes: ['roda na worktree do job; saída em round-1/gate.txt', 'falhou → a saída vira feedback do builder na próxima rodada; nenhum revisor roda'],
+            notes: [t('plan.gateNote1'), t('plan.gateNote2')],
           })
           prevTask = '<task:gate-r1>'
         } else if (step.kind === 'review') {
@@ -91,7 +92,7 @@ export function buildPlan({ def, card, repo = '<repo>', base = '<base>', id, env
           for (const rv of step.reviewers) {
             agentStep(step, rv.role, 1, deps)
             const last = steps[steps.length - 1]
-            if ((rv.when ?? 'always') !== 'always') last.title += ` [só se ${rv.when}]`
+            if ((rv.when ?? 'always') !== 'always') last.title += ` ${t('plan.onlyIf', { when: rv.when })}`
             last.parallel = true
           }
         }
@@ -100,24 +101,24 @@ export function buildPlan({ def, card, repo = '<repo>', base = '<base>', id, env
   }
   steps.push({
     kind: 'outputs',
-    title: 'Saídas',
+    title: t('plan.outputs'),
     commands: [],
     notes: [
-      def.outputs.pr === 'draft' ? 'APPROVE → PR em rascunho só com --open-pr (git push + gh pr create --draft); senão o job fica approved' : 'sem PR',
-      ...(def.outputs.notes?.length ? [`entregáveis: ${def.outputs.notes.join(', ')}`] : []),
-      def.outputs.report?.enabled ? `delivery-lens extract${def.outputs.report.narrator ? ` → narrador (${def.roles[def.outputs.report.narrator].agent}) escreve narrative.json` : ''} → render → report.html, se o binário estiver no PATH` : 'sem relatório',
+      def.outputs.pr === 'draft' ? t('plan.prDraft') : t('plan.noPr'),
+      ...(def.outputs.notes?.length ? [t('plan.deliverables', { list: def.outputs.notes.join(', ') })] : []),
+      def.outputs.report?.enabled ? t('plan.report', { narrator: def.outputs.report.narrator ? t('plan.narrator', { agent: def.roles[def.outputs.report.narrator].agent }) : '' }) : t('plan.noReport'),
     ],
   })
   return { factory: def.id, jobId, branch, jobDir, roles: def.roles, steps }
 }
 
 export function formatPlan(plan) {
-  const out = [`Plano (dry run) — fábrica ${plan.factory}, job ${plan.jobId}, branch ${plan.branch}`, `Artefatos: ${plan.jobDir}/`, '']
-  out.push('Papéis:')
+  const out = [t('plan.header', { factory: plan.factory, job: plan.jobId, branch: plan.branch }), t('plan.artifacts', { dir: plan.jobDir }), '']
+  out.push(t('plan.roles'))
   for (const [id, r] of Object.entries(plan.roles)) out.push(`  ${id.padEnd(18)} ${r.agent}${r.model ? `:${r.model}` : ''}  (${r.access})`)
   out.push('')
   plan.steps.forEach((s, i) => {
-    out.push(`${String(i + 1).padStart(2)}. ${s.title}${s.parallel ? '  (em paralelo)' : ''}`)
+    out.push(`${String(i + 1).padStart(2)}. ${s.title}${s.parallel ? `  ${t('plan.parallel')}` : ''}`)
     for (const c of s.commands) out.push(`      $ ${shellJoin(c).replace(/ '>' /, ' > ')}`)
     for (const note of s.notes ?? []) out.push(`      · ${note}`)
   })

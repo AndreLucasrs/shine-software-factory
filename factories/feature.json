@@ -2,10 +2,10 @@
   "$schema": "../schema/factory.schema.json",
   "id": "feature",
   "version": 1,
-  "title": "Feature",
-  "description": "Card → intake → spec → até N rodadas de build/gate/revisão → aprovação → PR em rascunho.",
+  "title": "Feature", "titles": {"pt": "Feature", "es": "Funcionalidad", "de": "Feature", "fr": "Fonctionnalité", "zh": "功能", "ja": "機能"},
+  "description": "Card → intake → spec → up to N rounds of build/gate/review → approval → draft PR.",
   "inputs": {
-    "card": { "required": true, "description": "Título, descrição e critérios de aceite do card, de qualquer tracker." }
+    "card": { "required": true, "description": "Card title, description and acceptance criteria, from any tracker." }
   },
   "roles": {
     "intake": { "prompt": "roles/intake.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" },
@@ -21,7 +21,7 @@
     {
       "id": "intake",
       "kind": "agent",
-      "title": "Intake",
+      "title": "Intake", "titles": {"pt": "Intake", "es": "Entrada", "de": "Eingang", "fr": "Entrée", "zh": "需求受理", "ja": "受付"},
       "role": "intake",
       "artifact": "intake.md",
       "verdict": { "values": ["ACCEPT", "NEEDS_INFO", "REJECT"], "pass": ["ACCEPT"], "stop": { "NEEDS_INFO": "needs_info", "REJECT": "rejected" } },
@@ -31,7 +31,7 @@
     {
       "id": "spec",
       "kind": "agent",
-      "title": "Spec",
+      "title": "Spec", "titles": {"pt": "Spec", "es": "Especificación", "de": "Spezifikation", "fr": "Spécification", "zh": "规格", "ja": "仕様"},
       "role": "spec",
       "artifact": "spec.md",
       "reads": ["intake.md"],
@@ -40,13 +40,13 @@
     {
       "id": "rounds",
       "kind": "loop",
-      "title": "Build → Gate → Review",
+      "title": "Build → Gate → Review", "titles": {"pt": "Build → Gate → Review", "es": "Construcción → Gate → Revisión", "de": "Umsetzung → Gate → Review", "fr": "Implémentation → Gate → Revue", "zh": "构建 → Gate → 评审", "ja": "実装 → Gate → レビュー"},
       "maxRounds": 3,
       "steps": [
         {
           "id": "build",
           "kind": "agent",
-          "title": "Build",
+          "title": "Build", "titles": {"pt": "Build", "es": "Construcción", "de": "Umsetzung", "fr": "Implémentation", "zh": "构建", "ja": "実装"},
           "role": "builder",
           "artifact": "round-{round}/build.md",
           "reads": ["spec.md"],
@@ -57,7 +57,7 @@
         {
           "id": "review",
           "kind": "review",
-          "title": "Review",
+          "title": "Review", "titles": {"pt": "Review", "es": "Revisión", "de": "Review", "fr": "Revue", "zh": "评审", "ja": "レビュー"},
           "reviewers": [
             { "role": "reviewer-code", "when": "always" },
             { "role": "reviewer-security", "when": "surface:security" },
@@ -71,7 +71,7 @@
     {
       "id": "approve",
       "kind": "decision",
-      "title": "Aprovação",
+      "title": "Approval", "titles": {"pt": "Aprovação", "es": "Aprobación", "de": "Freigabe", "fr": "Approbation", "zh": "审批", "ja": "承認"},
       "role": "approver",
       "artifact": "decision.md",
       "reads": ["intake.md", "spec.md", "round-*/build.md", "round-*/gate.txt", "round-*/review-*.md"],

@@ -1,9 +1,10 @@
-// factory init <repo>: copia o gate e a config para o repositório alvo. Não faz commit.
+// factory init <repo>: copies the gate and config into the target repo. Does not commit.
 import { spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PKG_ROOT } from './factory-def.js'
 import { detectBase, repoRoot } from './git.js'
+import { t } from './i18n.js'
 
 export function initRepo(target, { force = false } = {}) {
   const repo = repoRoot(target)
@@ -17,14 +18,14 @@ export function initRepo(target, { force = false } = {}) {
     chmodSync(checks, 0o755)
     actions.push('factory/checks.sh (gate)')
   } else if (readFileSync(checks, 'utf8') !== readFileSync(shipped, 'utf8')) {
-    actions.push('factory/checks.sh já existe e difere do da fábrica (mantido; --force atualiza)')
-  } else actions.push('factory/checks.sh já está atualizado')
+    actions.push(t('init.checksDiffers'))
+  } else actions.push(t('init.checksCurrent'))
 
   const conf = join(repo, 'factory', 'factory.conf')
   if (!existsSync(conf) || force) {
     copyFileSync(join(PKG_ROOT, 'gate', 'factory.conf'), conf)
     actions.push('factory/factory.conf')
-  } else actions.push('factory/factory.conf já existe (mantido; --force sobrescreve)')
+  } else actions.push(t('init.confKept'))
 
   const gi = join(repo, '.gitignore')
   const cur = existsSync(gi) ? readFileSync(gi, 'utf8') : ''

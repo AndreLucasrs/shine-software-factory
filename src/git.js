@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { t } from './i18n.js'
 
 export function git(cwd, args, opts = {}) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim()
@@ -14,7 +15,7 @@ export function tryGit(cwd, args) {
 
 export function repoRoot(dir) {
   const root = tryGit(dir, ['rev-parse', '--show-toplevel'])
-  if (!root) throw new Error(`Não é um repositório git: ${dir}`)
+  if (!root) throw new Error(t('err.notRepo', { dir }))
   return root
 }
 

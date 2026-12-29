@@ -2,19 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/orca-software-factory/factory.schema.json",
   "title": "Factory definition",
-  "description": "Uma fábrica é dado: papéis (prompt + agente/modelo), etapas, gate e saídas. O engine valida este formato ao carregar.",
+  "description": "A factory is data: roles (prompt + agent/model), stages, gate and outputs. The engine validates this format on load.",
   "type": "object",
   "required": ["id", "version", "title", "roles", "stages", "gate", "outputs"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
-    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "Nome usado em --type." },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "Name used in --type." },
     "version": { "const": 1 },
-    "title": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1, "description": "English title (the fallback for languages without an entry in titles)." },
+    "titles": { "$ref": "#/$defs/titles" },
     "description": { "type": "string" },
     "inputs": {
       "type": "object",
-      "description": "Entradas do job. card é sempre exigido; as demais são texto livre opcional passado aos papéis.",
+      "description": "Job inputs. card is always required; the others are optional free text passed to the roles.",
       "additionalProperties": { "$ref": "#/$defs/input" }
     },
     "roles": {
@@ -31,6 +32,11 @@
     "outputs": { "$ref": "#/$defs/outputs" }
   },
   "$defs": {
+    "titles": {
+      "type": "object",
+      "description": "Optional title per CLI language (pt, en, es, de, fr, zh, ja); shown in Orca task titles and the CLI output. Missing languages use title.",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
     "input": {
       "type": "object",
       "additionalProperties": false,
@@ -44,15 +50,15 @@
       "required": ["prompt", "agent", "access"],
       "additionalProperties": false,
       "properties": {
-        "prompt": { "type": "string", "description": "Arquivo do prompt do papel, relativo à raiz da fábrica (ex.: roles/builder.md)." },
-        "agent": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$", "description": "ID de agente do Orca (claude, codex, copilot, cursor, antigravity, opencode, pi…)." },
-        "model": { "type": ["string", "null"], "description": "ID opaco do modelo; null = o do próprio agente." },
-        "effort": { "type": ["string", "null"], "description": "Esforço de raciocínio; exige model." },
+        "prompt": { "type": "string", "description": "Role prompt file, relative to the factory root (e.g. roles/builder.md)." },
+        "agent": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$", "description": "Orca agent id (claude, codex, copilot, cursor, antigravity, opencode, pi…)." },
+        "model": { "type": ["string", "null"], "description": "Opaque model id; null = the agent's own default." },
+        "effort": { "type": ["string", "null"], "description": "Reasoning effort; requires model." },
         "access": {
           "enum": ["read-only", "tests-only", "write"],
-          "description": "read-only: o engine reprova a etapa se o HEAD ou a árvore mudarem. tests-only: só pode mudar arquivos de teste. write: livre (o gate protege o resto)."
+          "description": "read-only: the engine fails the stage if HEAD or the tree change. tests-only: may change only test files. write: free (the gate guards the rest)."
         },
-        "family": { "type": "string", "description": "Família de modelo, só informativo (para conferir que builder e revisores diferem)." }
+        "family": { "type": "string", "description": "Model family, informational only (to check that builder and reviewers differ)." }
       }
     },
     "verdict": {
@@ -61,10 +67,10 @@
       "additionalProperties": false,
       "properties": {
         "values": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Z][A-Z_]*$" } },
-        "pass": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Vereditos que deixam o job seguir." },
+        "pass": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Verdicts that let the job go on." },
         "stop": {
           "type": "object",
-          "description": "Veredito → status final do job quando não passa (ex.: NEEDS_INFO → needs_info).",
+          "description": "Verdict → final job status when it does not pass (e.g. NEEDS_INFO → needs_info).",
           "additionalProperties": { "enum": ["needs_info", "rejected", "escalated", "failed", "not_reproduced"] }
         }
       }
@@ -77,21 +83,22 @@
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "kind": { "const": "agent" },
         "title": { "type": "string" },
+        "titles": { "$ref": "#/$defs/titles" },
         "role": { "type": "string" },
-        "artifact": { "type": "string", "description": "Caminho relativo à pasta do job. {round} vira o número da rodada." },
-        "reads": { "type": "array", "items": { "type": "string" }, "description": "Artefatos do job que o papel deve ler." },
+        "artifact": { "type": "string", "description": "Path relative to the job folder. {round} becomes the round number." },
+        "reads": { "type": "array", "items": { "type": "string" }, "description": "Job artifacts the role should read." },
         "verdict": { "$ref": "#/$defs/verdict" },
         "fields": {
           "type": "array",
           "items": { "type": "string", "pattern": "^[A-Z][A-Z_]*$" },
-          "description": "Linhas KEY: valor que o engine guarda (ex.: RISK, SURFACES)."
+          "description": "KEY: value lines the engine keeps (e.g. RISK, SURFACES)."
         },
         "surfaces": {
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-          "description": "Superfícies que este papel pode marcar na linha SURFACES (usadas em when: surface:<nome>)."
+          "description": "Surfaces this role may flag on the SURFACES line (used in when: surface:<name>)."
         },
-        "onFail": { "enum": ["stop", "next-round"], "description": "Dentro de um loop: o que fazer se o veredito não passar." }
+        "onFail": { "enum": ["stop", "next-round"], "description": "Inside a loop: what to do if the verdict does not pass." }
       }
     },
     "gateStage": {
@@ -102,7 +109,8 @@
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "kind": { "const": "gate" },
         "title": { "type": "string" },
-        "artifact": { "type": "string", "description": "Padrão: round-{round}/gate.txt" }
+        "titles": { "$ref": "#/$defs/titles" },
+        "artifact": { "type": "string", "description": "Default: round-{round}/gate.txt" }
       }
     },
     "reviewer": {
@@ -122,8 +130,9 @@
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "kind": { "const": "review" },
         "title": { "type": "string" },
+        "titles": { "$ref": "#/$defs/titles" },
         "reviewers": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/reviewer" } },
-        "artifact": { "type": "string", "description": "Padrão: round-{round}/review-{role}.md" },
+        "artifact": { "type": "string", "description": "Default: round-{round}/review-{role}.md" },
         "reads": { "type": "array", "items": { "type": "string" } },
         "verdict": { "$ref": "#/$defs/verdict" }
       }
@@ -136,6 +145,7 @@
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "kind": { "const": "loop" },
         "title": { "type": "string" },
+        "titles": { "$ref": "#/$defs/titles" },
         "maxRounds": { "type": "integer", "minimum": 1, "maximum": 10 },
         "steps": {
           "type": "array",
@@ -152,11 +162,12 @@
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "kind": { "const": "decision" },
         "title": { "type": "string" },
+        "titles": { "$ref": "#/$defs/titles" },
         "role": { "type": "string" },
         "artifact": { "type": "string" },
         "reads": { "type": "array", "items": { "type": "string" } },
         "verdict": { "$ref": "#/$defs/verdict" },
-        "escalateOptions": { "type": "array", "items": { "type": "string" }, "description": "Opções do decision gate do Orca quando escala." }
+        "escalateOptions": { "type": "array", "items": { "type": "string" }, "description": "Options of the Orca decision gate when it escalates." }
       }
     },
     "stage": {
@@ -172,15 +183,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "script": { "type": "string", "description": "Caminho do gate no repositório alvo, lido do branch base. Padrão: factory/checks.sh" },
-        "guardedPaths": { "type": "array", "items": { "type": "string" }, "description": "Caminhos protegidos extras (somam aos da factory.conf do base)." },
+        "script": { "type": "string", "description": "Gate path in the target repo, read from the base branch. Default: factory/checks.sh" },
+        "guardedPaths": { "type": "array", "items": { "type": "string" }, "description": "Extra guarded paths (added to the ones in the base factory.conf)." },
         "regression": {
           "type": "object",
           "additionalProperties": false,
           "required": ["required"],
           "properties": {
             "required": { "type": "boolean" },
-            "command": { "type": ["string", "null"], "description": "Comando do teste de regressão; {files} = testes do diff. A factory.conf do base tem precedência." }
+            "command": { "type": ["string", "null"], "description": "Regression test command; {files} = tests in the diff. The base factory.conf takes precedence." }
           }
         },
         "timeoutMinutes": { "type": "integer", "minimum": 1 }
@@ -191,9 +202,9 @@
       "additionalProperties": false,
       "required": ["pr"],
       "properties": {
-        "pr": { "enum": ["draft", "none"], "description": "draft = PR em rascunho quando aprovado (só com --open-pr); none = sem PR (spike, review-only)." },
-        "prBodyFrom": { "type": "array", "items": { "type": "string" }, "description": "Artefatos do job que entram no corpo da PR, em ordem." },
-        "notes": { "type": "array", "items": { "type": "string" }, "description": "Artefatos que são entregáveis por si (ex.: root-cause.md, report.md)." },
+        "pr": { "enum": ["draft", "none"], "description": "draft = draft PR when approved (only with --open-pr); none = no PR (spike, review-only)." },
+        "prBodyFrom": { "type": "array", "items": { "type": "string" }, "description": "Job artifacts that go into the PR body, in order." },
+        "notes": { "type": "array", "items": { "type": "string" }, "description": "Artifacts that are deliverables on their own (e.g. root-cause.md, report.md)." },
         "report": {
           "type": "object",
           "additionalProperties": false,
@@ -201,12 +212,12 @@
             "enabled": { "type": "boolean" },
             "narrator": {
               "type": "string",
-              "description": "Papel (read-only) que escreve narrative.json para o delivery-lens depois do extract; sem ele o relatório traz só o extraído."
+              "description": "Read-only role that writes narrative.json for delivery-lens after extract; without it the report shows only the extraction."
             },
             "commands": {
               "type": "array",
               "items": { "type": "array", "items": { "type": "string" } },
-              "description": "argv de cada comando; placeholders {jobDir} {worktree} {base} {head}."
+              "description": "argv of each command; placeholders {jobDir} {worktree} {base} {head}."
             }
           }
         }

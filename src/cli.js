@@ -1,4 +1,4 @@
-// CLI: factory init | plan | run | status | list
+// CLI: factory init | plan | run | resume | report | status | list. Messages come from src/i18n.js.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -10,40 +10,18 @@ export { processAlive }
 import { OrcaCli } from './orca-adapter.js'
 import { buildPlan, formatPlan } from './plan.js'
 import { languageName } from './prompts.js'
+import { defaultArtifactLang, setUiLang, t } from './i18n.js'
 import { reportJob, resumeJob, runJob } from './engine.js'
 import { trackerFromSpec } from './tracker.js'
 
-const HELP = `factory — software factory agnóstica de agente sobre a orquestração do Orca
-
-Uso:
-  factory init <repo> [--force]
-      Instala factory/checks.sh e factory/factory.conf no repo e ignora factory/jobs/. Não faz commit.
-  factory plan --type <tipo> --card <texto|arquivo> [--repo <dir>] [--agent papel=id[:modelo]]... [--json]
-      Dry run: mostra a Run, as Tasks e os comandos do Orca que o run emitiria.
-  factory run --type <tipo> --card <texto|arquivo> [--repo <dir>] [--id <id>] [--base <branch>]
-              [--agent papel=id[:modelo]]... [--lang <código>] [--tracker noop|gh:<n>[@owner/repo]|gl:<n>[@grupo/projeto]|az:<id>|jira:<CHAVE-1>] [--open-pr]
-      Roda o job sobre o Orca (precisa do Orca aberto e da orquestração ligada em Settings → Experimental).
-  factory resume <job> [--repo <dir>] [--answer <opção>] [--info <texto> | --info-file <arquivo>] [--force]
-      Retoma um job parado: needs_info/not_reproduced com --info; escalated com --answer (ou a resposta
-      dada no decision gate do Orca); failed recomeça da etapa que falhou; --force retoma um job "running"
-      cujo processo morreu. Como o run, precisa rodar num terminal ou chat do Orca.
-  factory report <job> [--repo <dir>]
-      Refaz o relatório (delivery-lens e narrador) de um job que já terminou.
-  factory status <job> [--repo <dir>] [--json] [--no-orca]
-  factory list [--repo <dir>] [--json]
-      Lista os tipos de fábrica e os jobs do repo.
-
-Tipos embutidos: feature, sustentacao. Fábricas do repo em <repo>/factory/factories/<tipo>.json têm precedência.
-`
-
 function stageTimeout() {
   const v = Number(process.env.FACTORY_STAGE_TIMEOUT_MS ?? 2 * 60 * 60 * 1000)
-  if (!Number.isFinite(v) || v <= 0) throw new Error(`FACTORY_STAGE_TIMEOUT_MS inválido: "${process.env.FACTORY_STAGE_TIMEOUT_MS}" (milissegundos, maior que zero)`)
+  if (!Number.isFinite(v) || v <= 0) throw new Error(t('err.stageTimeout', { value: process.env.FACTORY_STAGE_TIMEOUT_MS }))
   return v
 }
 
 function readCard(v) {
-  if (!v) throw new Error('--card é obrigatório (texto ou caminho de arquivo)')
+  if (!v) throw new Error(t('err.cardRequired'))
   return existsSync(v) ? readFileSync(v, 'utf8').trim() : v
 }
 
@@ -58,6 +36,7 @@ const OPTS = {
   'open-pr': { type: 'boolean' },
   answer: { type: 'string' },
   lang: { type: 'string' },
+  'ui-lang': { type: 'string' },
   info: { type: 'string' },
   'info-file': { type: 'string' },
   'no-orca': { type: 'boolean' },
@@ -69,18 +48,19 @@ const OPTS = {
 export async function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }) {
   const { values: o, positionals } = parseArgs({ args: argv, options: OPTS, allowPositionals: true, strict: true })
   const [cmd, ...rest] = positionals
+  setUiLang(o['ui-lang'] ?? null)
   if (!cmd || o.help || cmd === 'help') {
-    io.out(HELP)
+    io.out(t('help'))
     return 0
   }
   const repoFrom = (dir) => repoRoot(resolve(dir ?? '.'))
 
   if (cmd === 'init') {
     const target = rest[0] ?? o.repo
-    if (!target) throw new Error('uso: factory init <repo>')
+    if (!target) throw new Error(t('usage.init'))
     const r = initRepo(resolve(target), { force: o.force })
-    io.out(`Instalado em ${r.repo}:\n${r.actions.map((a) => `  - ${a}`).join('\n')}\n\nBranch base detectado: ${r.base}\n\nO gate detectou:\n${r.detection.replace(/^/gm, '  ')}\n\n`)
-    io.out(`Próximos passos (nada foi commitado):\n  cd ${r.repo}\n  git add factory .gitignore && git commit -m "chore: software factory gate"\n  bash factory/checks.sh ${r.base}    # o gate precisa passar no base\n`)
+    io.out(t('init.done', { repo: r.repo, actions: r.actions.map((a) => `  - ${a}`).join('\n'), base: r.base, detection: r.detection.replace(/^/gm, '  ') }))
+    io.out(t('init.next', { repo: r.repo, base: r.base }))
     return 0
   }
 
@@ -104,16 +84,25 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
       io.out(JSON.stringify({ repo, factories: [...listFactories(repo)].map(([type, file]) => ({ type, file })), jobs: jobs.map(summary).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))) }, null, 2) + '\n')
       return 0
     }
-    io.out('Fábricas:\n')
-    for (const [t, f] of listFactories(repo)) io.out(`  ${t.padEnd(14)} ${f}\n`)
+    io.out(t('list.factories') + '\n')
+    for (const [type, f] of listFactories(repo)) io.out(`  ${type.padEnd(14)} ${f}\n`)
     if (repo) {
-      io.out(`\nJobs em ${dir}:\n${jobs.length ? jobs.map((j) => { let x; try { x = readJob(repo, j) } catch { return `  ${j.padEnd(42)} (job.json ilegível)` } return `  ${j.padEnd(42)} ${x.type.padEnd(12)} ${x.status} (rodadas: ${x.rounds})` }).join('\n') : '  (nenhum)'}\n`)
+      const row = (j) => {
+        let x
+        try {
+          x = readJob(repo, j)
+        } catch {
+          return `  ${j.padEnd(42)} ${t('list.unreadable')}`
+        }
+        return `  ${j.padEnd(42)} ${x.type.padEnd(12)} ${x.status} ${t('list.rounds', { n: x.rounds })}`
+      }
+      io.out(`\n${t('list.jobsIn', { dir })}\n${jobs.length ? jobs.map(row).join('\n') : `  ${t('list.none')}`}\n`)
     }
     return 0
   }
 
   if (cmd === 'plan' || cmd === 'run') {
-    if (!o.type) throw new Error('--type é obrigatório (feature, sustentacao, ...)')
+    if (!o.type) throw new Error(t('err.typeRequired'))
     const card = readCard(o.card)
     let repo = null
     try {
@@ -127,8 +116,9 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
       io.out(o.json ? JSON.stringify(plan, null, 2) + '\n' : formatPlan(plan))
       return 0
     }
-    const lang = o.lang ?? process.env.FACTORY_LANG ?? null
-    if (lang) languageName(lang) // valida cedo: código inválido para aqui, antes de criar worktree e Run
+    // Artifact language: --lang > FACTORY_LANG > the UI language (a pt-BR user gets Portuguese artifacts).
+    const lang = o.lang || process.env.FACTORY_LANG || defaultArtifactLang()
+    languageName(lang) // validate early: an invalid code stops here, before the worktree and Run exist
     const tracker = trackerFromSpec(o.tracker)
     const orca = new OrcaCli()
     const job = await runJob({
@@ -142,10 +132,10 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
 
   if (cmd === 'resume') {
     const id = rest[0]
-    if (!id) throw new Error('uso: factory resume <job> [--answer <opção>] [--info <texto>]')
+    if (!id) throw new Error(t('usage.resume'))
     const repo = repoFrom(o.repo)
     const saved = readJob(repo, id)
-    // Mesmos agentes do run original (inclusive os --agent de então); --agent aqui sobrescreve.
+    // Same agents as the original run (including its --agent options); --agent here overrides.
     const previous = Object.entries(saved.roles ?? {}).map(([k, r]) => `${k}=${r.agent}${r.model ? `:${r.model}` : ''}`)
     const base = loadFactory(saved.type, { repo })
     const def = applyAgentOverrides(base, [...previous.filter((p) => base.roles[p.split('=')[0]]), ...(o.agent ?? [])])
@@ -161,17 +151,17 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
 
   if (cmd === 'report') {
     const id = rest[0]
-    if (!id) throw new Error('uso: factory report <job>')
+    if (!id) throw new Error(t('usage.report'))
     const repo = repoFrom(o.repo)
     const saved = readJob(repo, id)
     const job = await reportJob({ def: loadFactory(saved.type, { repo }), repo, jobId: id, orca: new OrcaCli(), log: (m) => io.err(`[factory] ${m}\n`), stageTimeoutMs: 30 * 60 * 1000 })
-    io.out(job.report ? `Relatório: ${join(job.jobDir, job.report)}\n` : 'Relatório não gerado (veja os avisos acima).\n')
+    io.out((job.report ? t('report.done', { file: join(job.jobDir, job.report) }) : t('report.none')) + '\n')
     return job.report ? 0 : 1
   }
 
   if (cmd === 'status') {
     const id = rest[0]
-    if (!id) throw new Error('uso: factory status <job>')
+    if (!id) throw new Error(t('usage.status'))
     const repo = repoFrom(o.repo)
     const job = readJob(repo, id)
     let orcaInfo = null
@@ -187,7 +177,7 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
     return 0
   }
 
-  throw new Error(`comando desconhecido: ${cmd}\n\n${HELP}`)
+  throw new Error(`${t('err.unknownCommand', { cmd })}\n\n${t('help')}`)
 }
 
 export function formatStatus(job, orcaInfo) {
@@ -202,21 +192,21 @@ export function formatStatus(job, orcaInfo) {
   }
   walk(job.jobDir)
   const lines = [
-    `Job ${job.id} (${job.type}) — ${job.title}`,
-    `Status: ${job.status}${job.reason ? ` — ${job.reason}` : ''}${job.status === 'running' && job.process && !processAlive(job.process) ? ' (o processo parou; retome com factory resume ' + job.id + ' --force)' : ''}`,
-    `Base: ${job.base}  Head: ${job.head}${job.headSha ? ` (${job.headSha.slice(0, 10)})` : ''}  Rodadas: ${job.rounds}`,
-    `Worktree: ${job.worktree ?? '-'}`,
-    `Run do Orca: ${job.orca?.runId ?? '-'}`,
+    t('status.job', { id: job.id, type: job.type, title: job.title }),
+    `${t('status.status', { status: job.status })}${job.reason ? ` — ${job.reason}` : ''}${job.status === 'running' && job.process && !processAlive(job.process) ? ` ${t('status.dead', { id: job.id })}` : ''}`,
+    t('status.base', { base: job.base, head: job.head + (job.headSha ? ` (${job.headSha.slice(0, 10)})` : ''), rounds: job.rounds }),
+    t('status.worktree', { path: job.worktree ?? '-' }),
+    t('status.run', { id: job.orca?.runId ?? '-' }),
     '',
-    'Etapas:',
+    t('status.stages'),
     ...job.stages.map((s) => `  ${(s.round ? `r${s.round} ` : '') + s.id}`.padEnd(16) + ` ${String(s.role).padEnd(18)} ${(s.agent ?? '').padEnd(12)} ${String(s.verdict ?? '-').padEnd(14)} ${s.status}`),
   ]
-  if (job.pending) lines.push('', 'Decisão pendente:', `  ${job.pending.question}`, `  responda: factory resume ${job.id} --answer <${job.pending.options.join('|')}>${job.orca?.gates?.length ? `  (ou no decision gate ${job.orca.gates.map((g) => g.id).join(', ')} do Orca e depois factory resume ${job.id})` : ''}`)
-  else if (['needs_info', 'not_reproduced'].includes(job.status)) lines.push('', `Para continuar: factory resume ${job.id} --info "<o que faltava>"`)
-  else if (job.status === 'failed' && job.cursor) lines.push('', `Para tentar de novo da etapa que falhou: factory resume ${job.id}`)
+  if (job.pending) lines.push('', t('status.pending'), `  ${job.pending.question}`, `  ${t('status.answer', { id: job.id, options: job.pending.options.join('|') })}${job.orca?.gates?.length ? `  ${t('status.orGate', { gates: job.orca.gates.map((g) => g.id).join(', '), id: job.id })}` : ''}`)
+  else if (['needs_info', 'not_reproduced'].includes(job.status)) lines.push('', t('status.needInfo', { id: job.id }))
+  else if (job.status === 'failed' && job.cursor) lines.push('', t('status.retry', { id: job.id }))
   if (job.pr) lines.push('', `PR: ${job.pr.status}${job.pr.url ? ` ${job.pr.url}` : ''}${job.pr.hint ? ` — ${job.pr.hint}` : ''}`)
-  lines.push('', `Artefatos em ${job.jobDir}:`, ...files.map((f) => `  ${f}`))
-  if (orcaInfo?.tasks) lines.push('', 'Tasks no Orca:', ...orcaInfo.tasks.map((t) => `  ${t.id ?? t.taskId}  ${t.status}  ${t.title ?? ''}`))
+  lines.push('', t('status.artifacts', { dir: job.jobDir }), ...files.map((f) => `  ${f}`))
+  if (orcaInfo?.tasks) lines.push('', t('status.tasks'), ...orcaInfo.tasks.map((k) => `  ${k.id ?? k.taskId}  ${k.status}  ${k.title ?? ''}`))
   if (orcaInfo?.error) lines.push('', `Orca: ${orcaInfo.error}`)
   return lines.join('\n') + '\n'
 }

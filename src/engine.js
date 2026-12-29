@@ -7,7 +7,8 @@ import { hostname, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { changedSince, detectBase, tryGit, treeSnapshot, worktreeForBranch } from './git.js'
 import { acquireLock, allocateJobId, cardTitle, jobPaths, processAlive, readJob, writeJob } from './job.js'
-import { buildWorkerSpec } from './prompts.js'
+import { HUMAN_ANSWER, buildWorkerSpec } from './prompts.js'
+import { t, titleOf } from './i18n.js'
 import { noopTracker } from './tracker.js'
 import { parseArtifact, parseList } from './verdict.js'
 import { openPr, renderReport } from './outputs.js'
@@ -97,7 +98,7 @@ export async function runJob(opts) {
   const onSignal = (sig) => {
     for (const d of activeDispatches) orca.stopWorkerSync?.(d)
     if (job.status === 'running') {
-      Object.assign(job, { status: 'failed', reason: `interrompido (${sig}); continue com: factory resume ${id}`, endedAt: new Date().toISOString() })
+      Object.assign(job, { status: 'failed', reason: t('reason.interrupted', { signal: sig, id }), endedAt: new Date().toISOString() })
       try {
         save()
       } catch {}
@@ -117,7 +118,7 @@ export async function runJob(opts) {
     try {
       await tracker.comment(job, event)
     } catch (e) {
-      log(`aviso: tracker ${tracker.name}: ${e.message}`)
+      log(t('log.trackerWarn', { name: tracker.name, error: e.message }))
     }
   }
 
@@ -137,16 +138,16 @@ export async function runJob(opts) {
     const narrate = narratorRole && ['approved', 'escalated'].includes(status) && runRoleReady ? () => narrateReport(narratorRole) : null
     let rep
     try {
-      rep = job.worktree ? await renderReport(job, def, { log, narrate }) : { skipped: 'sem worktree' }
+      rep = job.worktree ? await renderReport(job, def, { log, narrate }) : { skipped: t('report.noWorktree') }
     } catch (e) {
-      rep = { skipped: `erro no relatório: ${e.message}` }
+      rep = { skipped: t('report.error', { error: e.message }) }
     }
     job.report = rep.file ?? null
     job.reportNarrative = rep.narrative ?? null
-    if (rep.skipped) log(`relatório: pulado (${rep.skipped})`)
+    if (rep.skipped) log(t('log.reportSkipped', { why: rep.skipped }))
     save()
-    if (!resume?.reportOnly) await notify({ kind: 'end', stage: 'end', status, message: reason ?? `Job terminou: ${status}` })
-    log(`job ${id}: ${status}${reason ? ` — ${reason}` : ''}`)
+    if (!resume?.reportOnly) await notify({ kind: 'end', stage: 'end', status, message: reason ?? t('notify.end', { status }) })
+    log(t('log.jobEnd', { id, status }) + (reason ? ` — ${reason}` : ''))
     cleanup()
     return job
   }
@@ -154,7 +155,7 @@ export async function runJob(opts) {
   const deliver = async () => {
     if (def.outputs.pr !== 'draft') return
     if (!openPrWanted) {
-      job.pr = { status: 'not_opened', hint: `factory run ... --open-pr, ou faça push de ${branch} e abra a PR em rascunho` }
+      job.pr = { status: 'not_opened', hint: t('pr.notOpened', { branch }) }
       return
     }
     const r = openPr(job, def, { log })
@@ -168,11 +169,11 @@ export async function runJob(opts) {
   const escalate = async (question, options, reason, kind, extra = {}) => {
     job.pending = { kind, question, options, cursor: job.cursor ?? null, ...extra }
     try {
-      const taskId = await createTask({ id: 'human-decision', title: 'Decisão humana' }, question)
+      const taskId = await createTask({ id: 'human-decision', title: t('task.humanDecision') }, question)
       const gateId = await orca.createGate({ taskId, question, options })
       job.orca.gates.push({ id: gateId, taskId, question, options })
     } catch (e) {
-      log(`aviso: não consegui criar o decision gate: ${e.message}`)
+      log(t('log.gateCreateFailed', { error: e.message }))
     }
     return finish('escalated', reason ?? question)
   }
@@ -181,30 +182,30 @@ export async function runJob(opts) {
 
   // ------------------------------------------------------------ preparação
   if (resume) {
-    if (!job.worktree || !existsSync(job.worktree)) return finish('failed', `retomada: a worktree do job não existe mais (${job.worktree ?? '-'})`)
+    if (!job.worktree || !existsSync(job.worktree)) return finish('failed', t('reason.resumeNoWorktree', { path: job.worktree ?? '-' }))
     const onBranch = tryGit(job.worktree, ['rev-parse', '--abbrev-ref', 'HEAD'])
-    if (onBranch !== branch) return finish('failed', `retomada: a worktree ${job.worktree} está em "${onBranch}", não em ${branch}; volte para ${branch} e rode o resume de novo`)
-    if (!resume.reportOnly) await notify({ kind: 'start', stage: 'resume', message: `Job retomado${resume.note ? `: ${resume.note}` : ''}.` })
+    if (onBranch !== branch) return finish('failed', t('reason.resumeWrongBranch', { path: job.worktree, current: onBranch, branch }))
+    if (!resume.reportOnly) await notify({ kind: 'start', stage: 'resume', message: resume.note ? t('notify.resumedWith', { note: resume.note }) : t('notify.resumed') })
   } else if (tryGit(repo, ['cat-file', '-e', `${base}:${def.gate.script ?? 'factory/checks.sh'}`]) === null) {
-    return finish('failed', `O gate não está no branch base (${base}:${def.gate.script ?? 'factory/checks.sh'}). Rode "factory init" e faça commit no base.`)
+    return finish('failed', t('reason.noGate', { ref: `${base}:${def.gate.script ?? 'factory/checks.sh'}` }))
   } else {
-    await notify({ kind: 'start', stage: 'start', message: `Job iniciado na fábrica \`${def.id}\` (base \`${base}\`).` })
+    await notify({ kind: 'start', stage: 'start', message: t('notify.started', { factory: def.id, base }) })
   }
 
   if (!resume) try {
     await orca.createWorkspace({ repo, name: `factory-${id}`, branch, base })
     job.worktree = worktreeForBranch(repo, branch)
-    if (!job.worktree) throw new Error(`worktree do branch ${branch} não encontrada depois de "orca worktree create"`)
-    // Workers escrevem num espelho DENTRO da worktree (agentes com sandbox costumam só escrever no cwd).
-    // factory/jobs/ é ignorado pelo .gitignore do base, então o espelho não suja o git status.
+    if (!job.worktree) throw new Error(t('err.worktreeMissing', { branch }))
+    // Workers write to a mirror INSIDE the worktree (sandboxed agents usually only write in their cwd).
+    // factory/jobs/ is ignored by the base .gitignore, so the mirror does not dirty git status.
     job.workDir = join(job.worktree, 'factory', 'jobs', id)
     if (tryGit(job.worktree, ['check-ignore', '-q', `factory/jobs/${id}/x`]) === null) {
-      throw new Error('factory/jobs/ não está no .gitignore do base; rode "factory init" e faça commit do .gitignore')
+      throw new Error(t('err.notIgnored'))
     }
     job.orca.runId = await orca.createRun({ objective: `factory ${def.id} ${id}: ${job.title}` })
     save()
   } catch (e) {
-    return finish('failed', `preparação: ${e.message}${job.worktree ? ` (a worktree ${job.worktree} e o branch ${branch} ficaram; apague com: git worktree remove ${job.worktree} && git branch -D ${branch})` : ''}`)
+    return finish('failed', t('reason.setup', { error: e.message }) + (job.worktree ? t('reason.setupLeftover', { worktree: job.worktree, branch }) : ''))
   }
   const runId = job.orca.runId
   const worktreeSel = `branch:${branch}`
@@ -222,8 +223,8 @@ export async function runJob(opts) {
     return orca.createTask({
       runId,
       specFile: file,
-      title: `${def.id}/${id}: ${stage.title ?? stage.id}`,
-      displayName: stage.displayName ?? stage.title ?? stage.id,
+      title: `${def.id}/${id}: ${titleOf(stage)}`,
+      displayName: stage.displayName ?? titleOf(stage),
       deps: deps ?? (lastTaskId ? [lastTaskId] : []),
     })
   }
@@ -259,7 +260,7 @@ export async function runJob(opts) {
         // Não deixa worker solto nem Task "ready" pendurada na Run: o resume cria outra Task.
         if (done.status === 'timeout' && rec.dispatchId) await orca.stopWorker(rec.dispatchId)
         if (done.status !== 'failed') await orca.updateTask({ runId, taskId: rec.taskId, status: 'failed', result: `factory: ${done.status}${done.reason ? ` (${done.reason})` : ''}` })
-        return { ok: false, rec, reason: `${roleId}: worker ${done.status}${done.reason ? ` (${done.reason})` : ''}` }
+        return { ok: false, rec, reason: t('reason.worker', { role: roleId, status: done.status }) + (done.reason ? ` (${done.reason})` : '') }
       }
     } catch (e) {
       rec.status = 'failed'
@@ -274,20 +275,20 @@ export async function runJob(opts) {
     if (role.access === 'read-only' && files.length) {
       rec.status = 'violation'
       rec.violationFiles = files
-      return { ok: false, violation: true, rec, reason: `${roleId} é somente leitura e mudou a worktree: ${files.join(', ')}` }
+      return { ok: false, violation: true, rec, reason: t('reason.readOnlyViolation', { role: roleId, files: files.join(', ') }) }
     }
     if (role.access === 'tests-only') {
       const bad = files.filter((f) => !isTestFile(f))
       if (bad.length) {
         rec.status = 'violation'
         rec.violationFiles = bad
-        return { ok: false, violation: true, rec, reason: `${roleId} só pode mudar testes e mudou: ${bad.join(', ')}` }
+        return { ok: false, violation: true, rec, reason: t('reason.testsOnlyViolation', { role: roleId, files: bad.join(', ') }) }
       }
     }
-    // O gate olha a worktree, mas a PR leva só commits: o que o papel deixou sem commit vira um commit.
-    if (role.access !== 'read-only' && commitLeftovers(job.worktree, `factory: ${roleId} deixou mudanças sem commit${round ? ` (rodada ${round})` : ''}`)) {
+    // The gate looks at the worktree, but the PR carries only commits: what the role left uncommitted becomes a commit.
+    if (role.access !== 'read-only' && commitLeftovers(job.worktree, `factory: ${roleId} left uncommitted changes${round ? ` (round ${round})` : ''}`)) {
       rec.autoCommitted = true
-      log(`${roleId} deixou mudanças sem commit; o engine fez o commit`)
+      log(t('log.autoCommitted', { role: roleId }))
     }
     if (existsSync(workAbs)) {
       mkdirSync(dirname(abs), { recursive: true })
@@ -295,17 +296,17 @@ export async function runJob(opts) {
     }
     if (!existsSync(abs)) {
       rec.status = 'failed'
-      return { ok: false, rec, reason: `${roleId}: artefato não foi escrito (${rel})` }
+      return { ok: false, rec, reason: t('reason.noArtifact', { role: roleId, path: rel }) }
     }
     const parsed = parseArtifact(readFileSync(abs, 'utf8'))
     rec.verdict = parsed.verdict
     if (!parsed.verdict || !stage.verdict.values.includes(parsed.verdict)) {
       rec.status = 'failed'
-      return { ok: false, rec, parsed, reason: `${roleId}: VERDICT ausente ou inválido em ${rel} (esperado: ${stage.verdict.values.join(', ')})` }
+      return { ok: false, rec, parsed, reason: t('reason.badVerdict', { role: roleId, path: rel, values: stage.verdict.values.join(', ') }) }
     }
     rec.status = stage.verdict.pass.includes(parsed.verdict) ? 'passed' : 'not_passed'
     save()
-    await notify({ kind: 'stage', stage: stage.id, verdict: parsed.verdict, message: `${stage.title ?? stage.id}${round ? ` (rodada ${round})` : ''}: **${parsed.verdict}** (${roleId} via \`${role.agent}\`)` })
+    await notify({ kind: 'stage', stage: stage.id, verdict: parsed.verdict, message: t(round ? 'notify.stageRound' : 'notify.stage', { title: titleOf(stage), round, verdict: parsed.verdict, role: roleId, agent: role.agent }) })
     return { ok: true, rec, parsed }
   }
 
@@ -314,25 +315,25 @@ export async function runJob(opts) {
     const stage = {
       id: 'narrate',
       kind: 'agent',
-      title: 'Narrativa do relatório',
+      title: t('task.narrate'),
       role: roleId,
       artifact: 'narrative.md',
       reads: ['intake.md', 'triage.md', 'spec.md', 'root-cause.md', 'decision.md', 'round-*/gate.txt'],
       verdict: { values: ['DONE', 'SKIP'], pass: ['DONE'] },
     }
     const extra = [
-      '### Relatório',
+      '### Report',
       '',
-      `- Extração do delivery-lens: ${join(job.workDir, 'lens.json')}`,
-      `- Escreva narrative.json em: ${join(job.workDir, 'narrative.json')}`,
-      `- Confira com: delivery-lens validate ${join(job.workDir, 'narrative.json')} --extraction ${join(job.workDir, 'lens.json')}`,
+      `- delivery-lens extraction: ${join(job.workDir, 'lens.json')}`,
+      `- Write narrative.json at: ${join(job.workDir, 'narrative.json')}`,
+      `- Check it with: delivery-lens validate ${join(job.workDir, 'narrative.json')} --extraction ${join(job.workDir, 'lens.json')}`,
     ].join('\n')
     const r = await runRole(stage, roleId, { extra })
     const work = join(job.workDir, 'narrative.json')
     const out = join(jobDir, 'narrative.json')
     if (existsSync(work)) copyFileSync(work, out)
     if (!r.ok || r.parsed?.verdict !== 'DONE') {
-      log(`narrativa: ${r.reason ?? r.parsed?.verdict}`)
+      log(t('log.narrative', { why: r.reason ?? r.parsed?.verdict }))
       return null
     }
     return existsSync(out) ? out : null
@@ -354,7 +355,7 @@ export async function runJob(opts) {
     let note = ''
     try {
       // Cópia do BASE: o branch do job não consegue afrouxar o gate.
-      writeFileSync(script, tryGit(repo, ['show', `${base}:${scriptPath}`]) ?? 'echo "gate ausente no base"; exit 1\n')
+      writeFileSync(script, tryGit(repo, ['show', `${base}:${scriptPath}`]) ?? 'echo "gate missing on the base branch"; exit 1\n')
       const env = {
         ...process.env,
         FACTORY_REGRESSION: def.gate.regression?.required ? '1' : '0',
@@ -366,7 +367,7 @@ export async function runJob(opts) {
         code = await new Promise((resolve) => {
           const child = spawn('bash', [script, base], { cwd: job.worktree, env, stdio: ['ignore', fd, fd], detached: true })
           const timer = setTimeout(() => {
-            note = `\nGATE TIMEOUT: passou de ${def.gate.timeoutMinutes ?? 30} min; o engine encerrou o gate e os processos dele.\n`
+            note = `\nGATE TIMEOUT: over ${def.gate.timeoutMinutes ?? 30} min; the engine stopped the gate and its processes.\n`
             try {
               process.kill(-child.pid, 'SIGKILL')
             } catch {}
@@ -396,12 +397,12 @@ export async function runJob(opts) {
   async function recordEngineTask(stage, title, ok, result) {
     // Task sem worker, só para a etapa aparecer na Run (best effort).
     try {
-      const taskId = await createTask({ ...stage, title }, `${def.id}/${id}: ${title}\n\nEtapa executada pelo engine (script), não por agente.\n`)
+      const taskId = await createTask({ ...stage, title }, `${def.id}/${id}: ${title}\n\nStage run by the engine (a script), not by an agent.\n`)
       await orca.updateTask({ runId, taskId, status: ok ? 'completed' : 'failed', result })
       setLast(taskId)
       return taskId
     } catch (e) {
-      log(`aviso: task do ${title} no Orca: ${e.message}`)
+      log(t('log.engineTaskWarn', { title, error: e.message }))
       return null
     }
   }
@@ -414,7 +415,7 @@ export async function runJob(opts) {
   // A fábrica pode ter mudado entre o run e o resume: a posição vale pelo id da etapa.
   if (start.stageId && def.stages[start.stage]?.id !== start.stageId) {
     const idx = def.stages.findIndex((st) => st.id === start.stageId)
-    if (idx < 0) return finish('failed', `retomada: a etapa "${start.stageId}" não existe mais na fábrica ${def.id}`)
+    if (idx < 0) return finish('failed', t('reason.stageGone', { stage: start.stageId, factory: def.id }))
     start.stage = idx
   }
   let pendingFeedback = resume?.feedback ?? null
@@ -437,7 +438,7 @@ export async function runJob(opts) {
     const resumingHere = resume && si === start.stage
 
     if (stage.kind === 'agent') {
-      log(`→ ${stage.title ?? stage.id}`)
+      log(`→ ${titleOf(stage)}`)
       at({ stage: si })
       const r = await runRole(stage, stage.role, { feedback: takeFeedback() })
       if (!r.ok) return r.violation ? violated(r) : finish('failed', r.reason)
@@ -449,14 +450,14 @@ export async function runJob(opts) {
       save()
       if (!stage.verdict.pass.includes(r.parsed.verdict)) {
         const status = stage.verdict.stop?.[r.parsed.verdict] ?? 'failed'
-        const reason = `${stage.title ?? stage.id}: ${r.parsed.verdict}`
+        const reason = `${titleOf(stage)}: ${r.parsed.verdict}`
         return status === 'escalated' ? stageAsked(r.parsed.fields.QUESTION ?? reason, reason) : finish(status, reason)
       }
       continue
     }
 
     if (stage.kind === 'loop') {
-      // Cada "mais uma rodada" da decisão humana soma uma rodada ao limite da fábrica.
+      // Each "another-round" from the human decision adds a round to the factory limit.
       const maxRounds = stage.maxRounds + (job.extraRounds ?? 0)
       const firstRound = resumingHere && start.round ? start.round : 1
       for (let round = firstRound; round <= maxRounds; round++) {
@@ -470,32 +471,32 @@ export async function runJob(opts) {
           const step = stage.steps[sj]
           at({ stage: si, round, step: sj })
           if (step.kind === 'agent') {
-            log(`→ rodada ${round}: ${step.title ?? step.id}`)
+            log(t('log.roundStep', { round, title: titleOf(step) }))
             const r = await runRole(step, step.role, { round, maxRounds, feedback: takeFeedback(ctx.feedback) })
             if (!r.ok) return r.violation ? violated(r) : finish('failed', r.reason)
             setLast(r.rec.taskId)
             job.headSha = tryGit(job.worktree, ['rev-parse', 'HEAD'])
             if (!step.verdict.pass.includes(r.parsed.verdict)) {
               if (step.onFail === 'next-round') {
-                roundFeedback = `- ${step.title ?? step.id}: ${r.parsed.verdict} (veja ${r.rec.artifact})`
+                roundFeedback = `- ${step.title ?? step.id}: ${r.parsed.verdict} (see ${r.rec.artifact})`
                 next = true
                 break
               }
               const status = step.verdict.stop?.[r.parsed.verdict] ?? 'failed'
-              const reason = `${step.title ?? step.id} (rodada ${round}): ${r.parsed.verdict}`
+              const reason = t('reason.roundVerdict', { title: titleOf(step), round, verdict: r.parsed.verdict })
               return status === 'escalated' ? stageAsked(r.parsed.fields.QUESTION ?? reason, reason) : finish(status, reason)
             }
           } else if (step.kind === 'gate') {
-            log(`→ rodada ${round}: gate`)
+            log(t('log.roundGate', { round }))
             const gateStart = new Date().toISOString()
             const g = await runGate(round, step)
             job.stages.push({ id: step.id, role: 'engine', round, status: g.pass ? 'passed' : 'not_passed', verdict: g.pass ? 'PASS' : 'FAIL', artifact: g.rel, startedAt: gateStart, endedAt: new Date().toISOString() })
             save()
-            await recordEngineTask(step, `${step.title ?? 'Gate'} r${round}`, g.pass, g.pass ? 'GATE OK' : 'gate falhou')
-            await notify({ kind: 'stage', stage: step.id, verdict: g.pass ? 'PASS' : 'FAIL', message: `Gate (rodada ${round}): **${g.pass ? 'PASS' : 'FAIL'}**` })
+            await recordEngineTask(step, `${step.title ? titleOf(step) : 'Gate'} r${round}`, g.pass, g.pass ? 'GATE OK' : t('task.gateFailed'))
+            await notify({ kind: 'stage', stage: step.id, verdict: g.pass ? 'PASS' : 'FAIL', message: t('notify.gate', { round, verdict: g.pass ? 'PASS' : 'FAIL' }) })
             if (!g.pass) {
               const tail = g.output.trim().split('\n').slice(-40).join('\n')
-              roundFeedback = `O gate falhou na rodada ${round} (saída completa em ${join(job.workDir, g.rel)}):\n\n\`\`\`\n${tail}\n\`\`\``
+              roundFeedback = `The gate failed in round ${round} (full output in ${join(job.workDir, g.rel)}):\n\n\`\`\`\n${tail}\n\`\`\``
               ctx.lastReviews = []
               next = true
               break
@@ -505,7 +506,7 @@ export async function runJob(opts) {
               const w = rv.when ?? 'always'
               return w === 'always' || (w.startsWith('surface:') && ctx.surfaces.has(w.slice(8)))
             })
-            log(`→ rodada ${round}: revisão (${selected.map((s) => s.role).join(', ')})`)
+            log(t('log.roundReview', { round, roles: selected.map((s) => s.role).join(', ') }))
             const deps = lastTaskId ? [lastTaskId] : []
             const feedback = takeFeedback()
             const results = await Promise.all(
@@ -516,7 +517,7 @@ export async function runJob(opts) {
             ctx.lastReviews = results.map((r, i) => ({
               role: selected[i].role,
               verdict: r.ok ? r.parsed.verdict : 'CHANGES',
-              findings: r.ok ? r.parsed.findings : [{ severity: 'high', text: `revisor falhou: ${r.reason}` }],
+              findings: r.ok ? r.parsed.findings : [{ severity: 'high', text: `reviewer failed: ${r.reason}` }],
               artifact: r.rec.artifact,
             }))
             job.reviews = ctx.lastReviews.map(({ role, verdict, artifact }) => ({ role, verdict, artifact, round }))
@@ -525,8 +526,8 @@ export async function runJob(opts) {
             if (open.length) {
               roundFeedback = open
                 .flatMap((r) => [
-                  `- ${r.role} pediu ajustes (${join(job.workDir, r.artifact)}):`,
-                  ...(r.findings.length ? r.findings.map((f) => `  - [${f.severity}] ${f.text}`) : ['  - (sem achados listados; leia o artefato)']),
+                  `- ${r.role} asked for changes (${join(job.workDir, r.artifact)}):`,
+                  ...(r.findings.length ? r.findings.map((f) => `  - [${f.severity}] ${f.text}`) : ['  - (no findings listed; read the artifact)']),
                 ])
                 .join('\n')
               next = true
@@ -537,11 +538,11 @@ export async function runJob(opts) {
         if (!next) {
           ctx.passed = true
           ctx.feedback = ''
-          log(`rodada ${round}: gate e revisões passaram`)
+          log(t('log.roundPassed', { round }))
           break
         }
         ctx.feedback = roundFeedback
-        log(`rodada ${round}: não passou`)
+        log(t('log.roundFailed', { round }))
       }
       job.passed = ctx.passed
       save()
@@ -549,49 +550,49 @@ export async function runJob(opts) {
     }
 
     if (stage.kind === 'decision') {
-      log(`→ ${stage.title ?? stage.id}`)
+      log(`→ ${titleOf(stage)}`)
       at({ stage: si })
       const options = stage.escalateOptions ?? ['approve', 'reject']
       const extra = [
-        '### Situação',
+        '### Status',
         '',
-        `- Rodadas usadas: ${job.rounds}`,
-        `- Gate e revisões passaram na última rodada: ${ctx.passed ? 'sim' : 'NÃO'}`,
-        `- Risco: ${ctx.fields.RISK ?? 'não informado'}`,
-        ...(ctx.lastReviews.length ? ['- Revisões da última rodada:', ...ctx.lastReviews.map((r) => `  - ${r.role}: ${r.verdict}`)] : []),
-        ...(ctx.passed ? [] : ['', 'Pendências da última rodada:', '', ctx.feedback]),
+        `- Rounds used: ${job.rounds}`,
+        `- Gate and reviews passed in the last round: ${ctx.passed ? 'yes' : 'NO'}`,
+        `- Risk: ${ctx.fields.RISK ?? 'not given'}`,
+        ...(ctx.lastReviews.length ? ['- Reviews in the last round:', ...ctx.lastReviews.map((r) => `  - ${r.role}: ${r.verdict}`)] : []),
+        ...(ctx.passed ? [] : ['', 'Open items from the last round:', '', ctx.feedback]),
       ].join('\n')
       const r = await runRole(stage, stage.role, { extra, feedback: takeFeedback() })
       if (!r.ok) return r.violation ? violated(r) : finish('failed', r.reason)
       setLast(r.rec.taskId)
       const approved = stage.verdict.pass.includes(r.parsed.verdict)
       if (approved && !ctx.passed) {
-        // O engine não deixa aprovar sem gate e revisões verdes na última rodada.
-        appendFileSync(join(jobDir, r.rec.artifact), '\n\n---\nNota do engine: as rodadas acabaram sem gate e revisões passando; o APPROVE virou ESCALATE.\n')
-        return escalate(`As ${job.rounds} rodadas acabaram sem o gate e as revisões passarem. Aprovar mesmo assim, rejeitar ou dar mais uma rodada?`, options, 'rodadas esgotadas', 'decision')
+        // The engine does not approve without a green gate and reviews in the last round.
+        appendFileSync(join(jobDir, r.rec.artifact), '\n\n---\nEngine note: the rounds ran out without the gate and reviews passing; APPROVE became ESCALATE.\n')
+        return escalate(t('question.roundsOut', { n: job.rounds }), options, t('reason.roundsExhausted'), 'decision')
       }
       if (!approved) {
-        const q = r.parsed.fields.QUESTION || (ctx.passed ? 'O aprovador escalou; veja decision.md.' : 'As rodadas acabaram sem o gate e as revisões passarem.')
-        return escalate(q, options, ctx.passed ? 'aprovador escalou' : 'rodadas esgotadas', 'decision')
+        const q = r.parsed.fields.QUESTION || (ctx.passed ? t('question.approverEscalated') : t('question.roundsOutShort'))
+        return escalate(q, options, ctx.passed ? t('reason.approverEscalated') : t('reason.roundsExhausted'), 'decision')
       }
       return finish('approved')
     }
 
     if (stage.kind === 'gate' || stage.kind === 'review') {
-      return finish('failed', `etapa ${stage.kind} fora de loop (a validação devia ter barrado)`)
+      return finish('failed', t('reason.stageOutsideLoop', { kind: stage.kind }))
     }
   }
 
   // Fábrica sem etapa decision (ex.: spike): termina quando as etapas acabam.
   if (def.stages.some((s) => s.kind === 'loop') && !ctx.passed) {
     at({ stage: def.stages.length })
-    return escalate('As rodadas acabaram sem o gate e as revisões passarem.', ['approve', 'reject', 'another-round'], 'rodadas esgotadas', 'decision')
+    return escalate(t('question.roundsOutShort'), ['approve', 'reject', 'another-round'], t('reason.roundsExhausted'), 'decision')
   }
   return finish('approved')
   } catch (e) {
     // Erro inesperado (disco, git, cópia de artefato…): o job termina failed e pode ser retomado.
-    log(`erro inesperado: ${e.stack ?? e.message}`)
-    return finish('failed', `erro inesperado: ${e.message}`)
+    log(t('reason.unexpected', { error: e.stack ?? e.message }))
+    return finish('failed', t('reason.unexpected', { error: e.message }))
   }
 }
 
@@ -604,56 +605,56 @@ export async function runJob(opts) {
 //   running (--force)            o processo morreu no meio: recomeça do cursor.
 export function planResume(job, def, { answer, info, force } = {}) {
   const opt = answer ? String(answer).trim().toLowerCase() : null
-  const human = info ? `Resposta humana: ${info}` : null
+  const human = info ? `${HUMAN_ANSWER} ${info}` : null
   const cursorStart = () => {
-    if (!job.cursor) throw new Error('o job parou antes da primeira etapa; rode "factory run" de novo')
+    if (!job.cursor) throw new Error(t('err.noCursor'))
     return { ...job.cursor }
   }
   switch (job.status) {
     case 'approved':
     case 'rejected':
-      throw new Error(`o job já terminou (${job.status})`)
+      throw new Error(t('err.alreadyDone', { status: job.status }))
     case 'running':
-      if (!force) throw new Error('o job ainda está rodando; se o processo morreu, use --force para retomar da última etapa')
-      return { start: cursorStart(), feedback: human, note: 'retomado depois de o processo parar' }
+      if (!force) throw new Error(t('err.stillRunning'))
+      return { start: cursorStart(), feedback: human, note: t('note.processStopped') }
     case 'failed':
-      return { start: cursorStart(), feedback: human, note: `de novo a partir de onde falhou (${job.reason ?? '-'})` }
+      return { start: cursorStart(), feedback: human, note: t('note.retryFailed', { reason: job.reason ?? '-' }) }
     case 'needs_info':
     case 'not_reproduced':
-      if (!info) throw new Error(`o job parou em ${job.status}: passe --info "<o que faltava>" (texto ou arquivo)`)
-      return { start: { stage: 0 }, addInfo: info, resetContext: true, note: 'com a informação que faltava' }
+      if (!info) throw new Error(t('err.needInfo', { status: job.status }))
+      return { start: { stage: 0 }, addInfo: info, resetContext: true, note: t('note.withInfo') }
     case 'escalated': {
       const p = job.pending
-      if (!p) throw new Error('o job escalou mas não registrou a decisão pendente (job.json antigo?)')
-      if (!opt) throw new Error(`decisão pendente: ${p.question}\nResponda com --answer <${p.options.join('|')}>`)
-      // A resposta dada no kanban do Orca é texto livre: aceita "approve, pode seguir" como approve.
+      if (!p) throw new Error(t('err.noPending'))
+      if (!opt) throw new Error(t('err.pendingDecision', { question: p.question, options: p.options.join('|') }))
+      // The answer given on the Orca kanban is free text: "approve, go ahead" counts as approve.
       const chosen = p.options.find((o) => opt === o) ?? p.options.find((o) => opt.startsWith(o) && !/^[a-z-]/.test(opt.slice(o.length)))
-      if (!chosen) throw new Error(`--answer "${opt}" não é uma das opções: ${p.options.join(', ')}`)
+      if (!chosen) throw new Error(t('err.badAnswer', { answer: opt, options: p.options.join(', ') }))
       return planEscalated(job, def, p, chosen, human, info)
     }
     default:
-      throw new Error(`não sei retomar um job com status ${job.status}`)
+      throw new Error(t('err.cantResume', { status: job.status }))
   }
 }
 
 function planEscalated(job, def, p, opt, human, info) {
-  if (opt === 'reject') return { start: { finish: 'rejected', reason: `rejeitado na decisão humana${info ? `: ${info}` : ''}` }, answer: opt }
+  if (opt === 'reject') return { start: { finish: 'rejected', reason: t('reason.rejectedByHuman') + (info ? `: ${info}` : '') }, answer: opt }
   if (p.kind === 'decision') {
-    if (opt === 'approve') return { start: { finish: 'approved', approvedBy: 'human' }, answer: opt, note: 'aprovado na decisão humana' }
+    if (opt === 'approve') return { start: { finish: 'approved', approvedBy: 'human' }, answer: opt, note: t('note.approvedByHuman') }
     if (opt === 'another-round') {
       const si = def.stages.findIndex((s) => s.kind === 'loop')
-      if (si < 0) throw new Error('esta fábrica não tem rodadas')
+      if (si < 0) throw new Error(t('err.noRounds'))
       return {
         start: { stage: si, round: job.rounds + 1, step: 0 },
         extraRounds: Math.max(job.extraRounds ?? 0, job.rounds + 1 - def.stages[si].maxRounds),
         feedback: human,
         answer: opt,
-        note: `mais uma rodada (${job.rounds + 1})`,
+        note: t('note.anotherRound', { round: job.rounds + 1 }),
       }
     }
   }
   if (p.kind === 'stage' && opt === 'continue') {
-    return { start: { ...p.cursor }, feedback: human ?? 'Resposta humana: pode seguir; resolva a dúvida com a melhor suposição e registre-a.', answer: opt, note: 'a etapa roda de novo com a resposta' }
+    return { start: { ...p.cursor }, feedback: human ?? `${HUMAN_ANSWER} go ahead; resolve the doubt with your best assumption and write it down.`, answer: opt, note: t('note.stageRerun') }
   }
   if (p.kind === 'violation') {
     return {
@@ -662,21 +663,21 @@ function planEscalated(job, def, p, opt, human, info) {
       discard: opt === 'discard',
       feedback: human,
       answer: opt,
-      note: opt === 'discard' ? 'mudanças indevidas guardadas e a etapa roda de novo' : 'mudanças aceitas e a etapa roda de novo',
+      note: t(opt === 'discard' ? 'note.discarded' : 'note.accepted'),
     }
   }
-  throw new Error(`resposta "${opt}" não se aplica a uma decisão do tipo ${p.kind}`)
+  throw new Error(t('err.answerNotApplicable', { answer: opt, kind: p.kind }))
 }
 
 // Commit do que ficou sem commit na worktree (respeitando o .gitignore). Usa a identidade do git
 // do repo; sem identidade configurada, assina como software-factory.
 export function commitLeftovers(worktree, message) {
   if (!tryGit(worktree, ['status', '--porcelain'])) return false
-  if (tryGit(worktree, ['add', '-A']) === null) throw new Error('git add falhou')
+  if (tryGit(worktree, ['add', '-A']) === null) throw new Error(t('err.gitAdd'))
   const plain = spawnSync('git', ['commit', '-q', '--no-verify', '-m', message], { cwd: worktree, encoding: 'utf8' })
   if (plain.status === 0) return true
   const signed = spawnSync('git', ['-c', 'user.name=software-factory', '-c', 'user.email=software-factory@localhost', 'commit', '-q', '--no-verify', '-m', message], { cwd: worktree, encoding: 'utf8' })
-  if (signed.status !== 0) throw new Error(`git commit falhou: ${(signed.stderr || plain.stderr).trim()}`)
+  if (signed.status !== 0) throw new Error(t('err.gitCommit', { error: (signed.stderr || plain.stderr).trim() }))
   return true
 }
 
@@ -686,21 +687,21 @@ export function commitLeftovers(worktree, message) {
 //  - cada arquivo volta ao conteúdo da foto de antes da etapa (ou some, se não existia).
 export function discardChanges(worktree, { headBefore, treeBefore, files = [] }, jobId, backupDir) {
   const kept = []
-  if (!treeBefore) throw new Error('job.json sem a foto de antes da etapa (treeBefore); desfaça à mão e use --answer continue')
+  if (!treeBefore) throw new Error(t('err.noTreeBefore'))
   for (const f of files) {
     const src = join(worktree, f)
     if (!existsSync(src)) continue
     mkdirSync(dirname(join(backupDir, f)), { recursive: true })
     copyFileSync(src, join(backupDir, f))
   }
-  if (files.length) kept.push(`cópias em ${backupDir}`)
+  if (files.length) kept.push(t('discard.copies', { dir: backupDir }))
   const head = tryGit(worktree, ['rev-parse', 'HEAD'])
   if (headBefore && head && head !== headBefore) {
     let n = 1
     while (tryGit(worktree, ['rev-parse', '--verify', '--quiet', `factory-discarded/${jobId}-${n}`])) n++
     const name = `factory-discarded/${jobId}-${n}`
-    if (tryGit(worktree, ['branch', name, head]) === null) throw new Error(`não consegui criar ${name}`)
-    if (tryGit(worktree, ['reset', '-q', '--mixed', headBefore]) === null) throw new Error(`git reset para ${headBefore} falhou`)
+    if (tryGit(worktree, ['branch', name, head]) === null) throw new Error(t('err.branchCreate', { name }))
+    if (tryGit(worktree, ['reset', '-q', '--mixed', headBefore]) === null) throw new Error(t('err.gitReset', { sha: headBefore }))
     kept.push(`branch ${name}`)
   }
   for (const f of files) {
@@ -733,7 +734,7 @@ async function resumeLocked(opts) {
   const { repo, jobId, orca, log = () => {} } = opts
   const job = readJob(repo, jobId)
   if (job.status === 'running' && opts.force && processAlive(job.process)) {
-    throw new Error(`o processo do job ainda está vivo (pid ${job.process.pid}); feche-o antes de usar --force`)
+    throw new Error(t('err.processAlive', { pid: job.process.pid }))
   }
   let answer = opts.answer ?? null
   let answeredInOrca = false
@@ -744,7 +745,7 @@ async function resumeLocked(opts) {
     try {
       await orca.useRun(job.orca.runId)
     } catch (e) {
-      throw new Error(`não consegui assumir a Run ${job.orca.runId} neste terminal (orca orchestration run-use): ${e.message}`)
+      throw new Error(t('err.runUse', { run: job.orca.runId, error: e.message }))
     }
   }
   if (job.status === 'escalated' && !answer && pendingGates.length && job.orca.runId) {
@@ -759,7 +760,7 @@ async function resumeLocked(opts) {
         }
       }
     } catch (e) {
-      log(`aviso: não consegui ler os decision gates no Orca: ${e.message}`)
+      log(t('log.gatesReadFailed', { error: e.message }))
     }
   }
   const info = opts.info ?? null
@@ -771,19 +772,19 @@ async function resumeLocked(opts) {
       try {
         if (!answeredInOrca) await orca.resolveGate({ id: g.id, resolution: plan.answer })
       } catch (e) {
-        log(`aviso: gate ${g.id}: ${e.message}`)
+        log(t('log.gateWarn', { id: g.id, error: e.message }))
       }
-      if (g.taskId) await orca.updateTask({ runId: job.orca.runId, taskId: g.taskId, status: 'completed', result: `decisão: ${plan.answer}` })
+      if (g.taskId) await orca.updateTask({ runId: job.orca.runId, taskId: g.taskId, status: 'completed', result: t('task.decisionResult', { answer: plan.answer }) })
     }
     job.orca.resolvedGates = [...(job.orca.resolvedGates ?? []), ...pendingGates.map((g) => ({ ...g, resolution: plan.answer, resolvedAt: new Date().toISOString() }))]
     job.orca.gates = []
   }
   if (plan.discard) {
     const kept = discardChanges(job.worktree, job.pending, job.id, join(job.jobDir ?? jobPaths(repo, job.id).dir, 'discarded', String((job.resumes?.length ?? 0) + 1)))
-    if (kept.length) log(`mudanças indevidas guardadas em: ${kept.join(', ')}`)
+    if (kept.length) log(t('log.discardKept', { list: kept.join(', ') }))
   }
   if (plan.addInfo) {
-    job.card = `${job.card}\n\n## Informação adicional (${new Date().toISOString().slice(0, 10)})\n\n${plan.addInfo}`
+    job.card = `${job.card}\n\n## Additional information (${new Date().toISOString().slice(0, 10)})\n\n${plan.addInfo}`
   }
   if (plan.resetContext) {
     // A tentativa anterior vai para attempt-<n>/: rodadas velhas não entram nas leituras (round-*)
@@ -808,7 +809,7 @@ async function resumeLocked(opts) {
 // tracker nem abre PR de novo.
 export async function reportJob(opts) {
   const job = readJob(opts.repo, opts.jobId)
-  if (job.status === 'running') throw new Error('o job ainda está rodando')
+  if (job.status === 'running') throw new Error(t('err.stillRunningShort'))
   const releaseLock = acquireLock(opts.repo, opts.jobId)
   try {
     if (job.orca?.runId) await opts.orca.useRun(job.orca.runId)

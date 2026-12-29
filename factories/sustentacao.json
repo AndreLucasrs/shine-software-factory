@@ -2,10 +2,10 @@
   "$schema": "../schema/factory.schema.json",
   "id": "sustentacao",
   "version": 1,
-  "title": "Sustentação (bugfix)",
-  "description": "Bug → triagem → reprodução (teste que falha) → causa raiz → correção → gate com teste de regressão (falha no base, passa no job) → revisão → aprovação → PR em rascunho + nota de causa raiz.",
+  "title": "Maintenance (bugfix)", "titles": {"pt": "Sustentação (bugfix)", "es": "Mantenimiento (corrección de bugs)", "de": "Wartung (Bugfix)", "fr": "Maintenance (correctif)", "zh": "维护（缺陷修复）", "ja": "保守（バグ修正）"},
+  "description": "Bug → triage → reproduction (a failing test) → root cause → fix → gate with a regression test (fails on the base, passes on the job) → review → approval → draft PR + root-cause note.",
   "inputs": {
-    "card": { "required": true, "description": "Relato do bug: comportamento atual, esperado, passos, ambiente, logs (sem segredos)." }
+    "card": { "required": true, "description": "Bug report: current and expected behavior, steps, environment, logs (no secrets)." }
   },
   "roles": {
     "triage": { "prompt": "roles/triage.md", "agent": "claude", "model": null, "access": "read-only", "family": "anthropic" },
@@ -21,7 +21,7 @@
     {
       "id": "triage",
       "kind": "agent",
-      "title": "Triagem",
+      "title": "Triage", "titles": {"pt": "Triagem", "es": "Triaje", "de": "Triage", "fr": "Triage", "zh": "分诊", "ja": "トリアージ"},
       "role": "triage",
       "artifact": "triage.md",
       "verdict": { "values": ["ACCEPT", "NEEDS_INFO", "REJECT"], "pass": ["ACCEPT"], "stop": { "NEEDS_INFO": "needs_info", "REJECT": "rejected" } },
@@ -31,7 +31,7 @@
     {
       "id": "reproduce",
       "kind": "agent",
-      "title": "Reprodução",
+      "title": "Reproduction", "titles": {"pt": "Reprodução", "es": "Reproducción", "de": "Reproduktion", "fr": "Reproduction", "zh": "复现", "ja": "再現"},
       "role": "reproducer",
       "artifact": "repro.md",
       "reads": ["triage.md"],
@@ -41,7 +41,7 @@
     {
       "id": "root-cause",
       "kind": "agent",
-      "title": "Causa raiz",
+      "title": "Root cause", "titles": {"pt": "Causa raiz", "es": "Causa raíz", "de": "Ursache", "fr": "Cause racine", "zh": "根因", "ja": "根本原因"},
       "role": "root-cause",
       "artifact": "root-cause.md",
       "reads": ["triage.md", "repro.md"],
@@ -50,24 +50,24 @@
     {
       "id": "rounds",
       "kind": "loop",
-      "title": "Fix → Gate → Review",
+      "title": "Fix → Gate → Review", "titles": {"pt": "Correção → Gate → Review", "es": "Corrección → Gate → Revisión", "de": "Korrektur → Gate → Review", "fr": "Correction → Gate → Revue", "zh": "修复 → Gate → 评审", "ja": "修正 → Gate → レビュー"},
       "maxRounds": 3,
       "steps": [
         {
           "id": "build",
           "kind": "agent",
-          "title": "Correção",
+          "title": "Fix", "titles": {"pt": "Correção", "es": "Corrección", "de": "Korrektur", "fr": "Correction", "zh": "修复", "ja": "修正"},
           "role": "builder",
           "artifact": "round-{round}/build.md",
           "reads": ["triage.md", "repro.md", "root-cause.md"],
           "verdict": { "values": ["DONE", "BLOCKED"], "pass": ["DONE"], "stop": { "BLOCKED": "escalated" } },
           "onFail": "stop"
         },
-        { "id": "gate", "kind": "gate", "title": "Gate + regressão" },
+        { "id": "gate", "kind": "gate", "title": "Gate + regression", "titles": {"pt": "Gate + regressão", "es": "Gate + regresión", "de": "Gate + Regression", "fr": "Gate + régression", "zh": "Gate + 回归", "ja": "Gate + 回帰"} },
         {
           "id": "review",
           "kind": "review",
-          "title": "Review",
+          "title": "Review", "titles": {"pt": "Review", "es": "Revisión", "de": "Review", "fr": "Revue", "zh": "评审", "ja": "レビュー"},
           "reviewers": [
             { "role": "reviewer-code", "when": "always" },
             { "role": "reviewer-security", "when": "surface:security" }
@@ -80,7 +80,7 @@
     {
       "id": "approve",
       "kind": "decision",
-      "title": "Aprovação",
+      "title": "Approval", "titles": {"pt": "Aprovação", "es": "Aprobación", "de": "Freigabe", "fr": "Approbation", "zh": "审批", "ja": "承認"},
       "role": "approver",
       "artifact": "decision.md",
       "reads": ["triage.md", "repro.md", "root-cause.md", "round-*/build.md", "round-*/gate.txt", "round-*/review-*.md"],

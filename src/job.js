@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
+import { t } from './i18n.js'
 
 export const JOB_STATUSES = ['running', 'needs_info', 'rejected', 'not_reproduced', 'escalated', 'approved', 'failed']
 
@@ -45,7 +46,7 @@ export function allocateJobId(repo, wanted) {
       if (e.code !== 'EEXIST') throw e
     }
   }
-  throw new Error(`não achei id livre para ${base}`)
+  throw new Error(t('err.noFreeId', { id: base }))
 }
 
 // O processo dono de um job ainda existe? De outra máquina não dá para saber (devolve true).
@@ -78,11 +79,11 @@ export function acquireLock(repo, id) {
       try {
         owner = JSON.parse(readFileSync(file, 'utf8'))
       } catch {}
-      if (owner && processAlive(owner)) throw new Error(`o job ${id} já está em uso (pid ${owner.pid} em ${owner.host}, desde ${owner.at})`)
+      if (owner && processAlive(owner)) throw new Error(t('err.locked', { id, pid: owner.pid, host: owner.host, at: owner.at }))
       rmSync(file, { force: true })
     }
   }
-  throw new Error(`não consegui travar o job ${id}`)
+  throw new Error(t('err.lockFailed', { id }))
 }
 
 export function jobPaths(repo, id) {
@@ -92,7 +93,7 @@ export function jobPaths(repo, id) {
 
 export function readJob(repo, id) {
   const { json } = jobPaths(repo, id)
-  if (!existsSync(json)) throw new Error(`Job não encontrado: ${json}`)
+  if (!existsSync(json)) throw new Error(t('err.jobNotFound', { file: json }))
   return JSON.parse(readFileSync(json, 'utf8'))
 }
 

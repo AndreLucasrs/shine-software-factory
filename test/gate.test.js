@@ -45,7 +45,7 @@ test('gate: mexer em caminho protegido reprova (inclusive a factory.conf)', () =
   git(repo, 'commit', '-q', '-m', 'chore: afrouxa o gate')
   const r = gate(repo)
   assert.notEqual(r.code, 0)
-  assert.match(r.out, /arquivos protegidos/)
+  assert.match(r.out, /guarded paths/)
   assert.match(r.out, /factory\/factory.conf/)
 })
 
@@ -65,7 +65,7 @@ test('gate: segredo no diff reprova e não aparece no log', () => {
   write(repo, { 'feature.txt': 'ok\n', 'src/config.js': `export const t = "${token}"\n` })
   const r = gate(repo)
   assert.notEqual(r.code, 0)
-  assert.match(r.out, /segredo/)
+  assert.match(r.out, /secret/)
   assert.match(r.out, /src\/config.js/)
   assert.ok(!r.out.includes(token), 'o gate não deve imprimir o segredo')
 })
@@ -81,8 +81,8 @@ test('gate (sustentação): teste que falha no base e passa no job passa', () =>
   git(repo, 'commit', '-q', '-m', 'fix: soma')
   const r = gate(repo, { FACTORY_REGRESSION: '1', FACTORY_REGRESSION_CMD: 'sh {files}' })
   assert.equal(r.code, 0, r.out)
-  assert.match(r.out, /falhou no base/)
-  assert.match(r.out, /passou no branch do job/)
+  assert.match(r.out, /failed on the base/)
+  assert.match(r.out, /passed on the job branch/)
 })
 
 test('gate (sustentação): teste que já passa no base reprova', () => {
@@ -93,7 +93,7 @@ test('gate (sustentação): teste que já passa no base reprova', () => {
   git(repo, 'commit', '-q', '-m', 'fix: sem teste de verdade')
   const r = gate(repo, { FACTORY_REGRESSION: '1', FACTORY_REGRESSION_CMD: 'sh {files}' })
   assert.notEqual(r.code, 0)
-  assert.match(r.out, /PASSA no base/)
+  assert.match(r.out, /PASSES on the base/)
 })
 
 test('gate (sustentação): sem teste novo no diff reprova', () => {
@@ -104,7 +104,7 @@ test('gate (sustentação): sem teste novo no diff reprova', () => {
   git(repo, 'commit', '-q', '-m', 'fix: sem teste')
   const r = gate(repo, { FACTORY_REGRESSION: '1' })
   assert.notEqual(r.code, 0)
-  assert.match(r.out, /nenhum teste novo ou alterado/)
+  assert.match(r.out, /no new or changed test/)
 })
 
 test('gate (sustentação): teste que continua falhando no job reprova', () => {
@@ -126,14 +126,14 @@ test('gate: REQUIRE_REGRESSION_TEST na factory.conf do base liga a checagem para
   git(repo, 'commit', '-q', '-am', 'fix')
   const r = gate(repo)
   assert.notEqual(r.code, 0)
-  assert.match(r.out, /nenhum teste novo/)
+  assert.match(r.out, /no new or changed test/)
 })
 
 test('gate: FACTORY_DRY_RUN mostra o que detectou sem rodar', () => {
   const repo = featureRepo()
   const r = gate(repo, { FACTORY_DRY_RUN: '1' })
   assert.equal(r.code, 0, r.out)
-  assert.match(r.out, /Testes: sh run-tests.sh/)
+  assert.match(r.out, /Tests: sh run-tests.sh/)
 })
 
 test('gate: o base andou durante o job (até em factory/) e o gate do job continua passando', () => {

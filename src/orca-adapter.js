@@ -13,10 +13,11 @@
 //  4. Tasks sem worker (gate, decisão humana) são atualizadas pelo coordenador com task-update;
 //     a doc só mostra esse uso para recuperação, então essas chamadas são "best effort".
 import { spawn, spawnSync } from 'node:child_process'
+import { t } from './i18n.js'
 
 export class OrcaError extends Error {
   constructor(args, code, stderr) {
-    super(`orca ${args.slice(0, 2).join(' ')} falhou (exit ${code}): ${String(stderr).trim().split('\n').pop()}`)
+    super(t('orca.failed', { cmd: args.slice(0, 2).join(' '), code, detail: String(stderr).trim().split('\n').pop() }))
     this.code = code
     this.stderr = stderr
   }
@@ -125,14 +126,14 @@ export class OrcaCli {
   async createRun({ objective }) {
     const r = await this.exec(this.args.runCreate({ objective }))
     const id = pickId(r, 'run')
-    if (!id) throw new Error(`run-create não devolveu o id da Run: ${JSON.stringify(r)}`)
+    if (!id) throw new Error(t('orca.noId', { cmd: 'run-create', what: 'Run', result: JSON.stringify(r) }))
     return id
   }
 
   async createTask(opts) {
     const r = await this.exec(this.args.taskCreate(opts))
     const id = pickId(r, 'task')
-    if (!id) throw new Error(`task-create não devolveu o id da Task: ${JSON.stringify(r)}`)
+    if (!id) throw new Error(t('orca.noId', { cmd: 'task-create', what: 'Task', result: JSON.stringify(r) }))
     return id
   }
 
@@ -164,7 +165,7 @@ export class OrcaCli {
         tasks = await this.listTasks(runId)
       } catch (e) {
         // Orca reiniciando ou ocupado: tenta de novo até o prazo, sem derrubar a etapa.
-        if (Date.now() >= deadline) return { status: 'timeout', reason: `Orca não respondeu: ${e.message}` }
+        if (Date.now() >= deadline) return { status: 'timeout', reason: t('orca.noResponse', { error: e.message }) }
         await sleep(Math.min(Math.max(this.pollMs, 1000), Math.max(0, deadline - Date.now())))
         continue
       }
@@ -176,9 +177,9 @@ export class OrcaCli {
         return p.dispatchId === dispatchId || p.taskId === taskId
       })
       // Worker parou sem worker_done: o Orca falha o Dispatch e a Task volta a ready (ou failed).
-      if (esc && status !== 'dispatched') return { status: 'failed', reason: `escalation: ${esc.subject ?? esc.body ?? 'worker parou'}` }
+      if (esc && status !== 'dispatched') return { status: 'failed', reason: `escalation: ${esc.subject ?? esc.body ?? t('orca.workerStopped')}` }
       const left = deadline - Date.now()
-      if (left <= 0) return { status: 'timeout', reason: `sem worker_done em ${Math.round(timeoutMs / 60000)} min` }
+      if (left <= 0) return { status: 'timeout', reason: t('orca.noWorkerDone', { n: Math.round(timeoutMs / 60000) }) }
       const msgs = await this.peekMessages(runId, Math.min(left, 60_000))
       let fresh = 0
       for (const m of msgs) {

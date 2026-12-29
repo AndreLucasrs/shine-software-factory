@@ -1,4 +1,6 @@
 // Repositórios temporários e o Orca falso para os testes. Só dados sintéticos.
+// As asserções da suíte estão em português: fixa o idioma da interface (também nos processos filhos).
+process.env.FACTORY_UI_LANG = 'pt'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
