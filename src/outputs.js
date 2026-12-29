@@ -1,5 +1,6 @@
-// Saídas do job: PR em rascunho (só com --open-pr; GitHub, GitLab e Azure DevOps pela CLI de cada um,
-// Bitbucket e outros com push e link) e relatório do delivery-lens (se instalado).
+// Saídas do job: PR em rascunho (só com --open-pr) e relatório do delivery-lens (se instalado).
+// GitHub e Azure DevOps pela CLI de cada um; GitLab e Bitbucket pela API REST quando há credencial no
+// ambiente (GitLab cai para o glab sem ela); sem meio de criar, push e link.
 import { spawnSync } from 'node:child_process'
 import { accessSync, constants, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -41,10 +42,45 @@ export function detectProvider(remoteUrl, forced = process.env.FACTORY_PR_PROVID
   return 'unknown'
 }
 
-// owner/repo (ou workspace/repo) a partir de https://host/a/b(.git) ou git@host:a/b(.git).
+// owner/repo (ou workspace/repo, ou grupo/subgrupo/projeto) a partir de https://host[:porta]/a/b(.git),
+// ssh://git@host[:porta]/a/b(.git) ou git@host:a/b(.git).
 export function repoPath(remoteUrl) {
-  const m = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?[^/:]+[:/](.+?)(?:\.git)?\/?$/i.exec(String(remoteUrl ?? '').trim())
-  return m ? m[1].replace(/^scm\//, '') : null
+  const u = String(remoteUrl ?? '').trim()
+  let path = null
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) {
+    try {
+      path = decodeURIComponent(new URL(u).pathname)
+    } catch {
+      return null
+    }
+  } else {
+    path = /^(?:[^@/]+@)?[^/:]+:(.+)$/.exec(u)?.[1] ?? null
+  }
+  if (!path) return null
+  path = path.replace(/^\/+/, '').replace(/\/+$/, '').replace(/\.git$/i, '').replace(/^scm\//, '')
+  return path.includes('/') ? path : null
+}
+
+// Origem web do host do remoto (https://host[:porta]); a porta do ssh não vale para a web.
+export function remoteOrigin(remoteUrl) {
+  const u = String(remoteUrl ?? '').trim()
+  if (/^https?:\/\//i.test(u)) {
+    try {
+      const x = new URL(u)
+      return `${x.protocol}//${x.host}`
+    } catch {
+      return null
+    }
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) {
+    try {
+      return `https://${new URL(u).hostname}`
+    } catch {
+      return null
+    }
+  }
+  const host = /^(?:[^@/]+@)?([^/:]+):/.exec(u)?.[1]
+  return host ? `https://${host}` : null
 }
 
 // Comandos da PR em rascunho por provedor. Sem CLI para criar (bitbucket, unknown) ou sem o
@@ -70,6 +106,10 @@ export function compareUrl(provider, remoteUrl, job) {
   const b = encodeURIComponent(job.branch)
   if (provider === 'bitbucket') return `https://bitbucket.org/${path}/pull-requests/new?source=${b}&dest=${encodeURIComponent(job.base)}`
   if (provider === 'github') return `https://github.com/${path}/compare/${encodeURIComponent(job.base)}...${b}?expand=1`
+  if (provider === 'gitlab') {
+    const origin = remoteOrigin(remoteUrl)
+    return origin ? `${origin}/${path}/-/merge_requests/new?merge_request[source_branch]=${b}&merge_request[target_branch]=${encodeURIComponent(job.base)}` : null
+  }
   return null
 }
 
@@ -87,15 +127,127 @@ function prUrlFrom(provider, stdout) {
   return out.match(/https?:\/\/\S+/g)?.pop() ?? out
 }
 
-export function openPr(job, def, { exec = spawnSync, log = () => {}, remote = 'origin' } = {}) {
+// ------------------------------------------------------------ APIs REST (GitLab, Bitbucket)
+// Credenciais só do ambiente: nunca vão para log, job.json ou mensagem de erro (redact).
+
+export function apiCredentials(provider, env = process.env) {
+  if (provider === 'gitlab') {
+    if (env.GITLAB_TOKEN) return { headers: { 'PRIVATE-TOKEN': env.GITLAB_TOKEN }, secrets: [env.GITLAB_TOKEN] }
+    if (env.CI_JOB_TOKEN) return { headers: { 'JOB-TOKEN': env.CI_JOB_TOKEN }, secrets: [env.CI_JOB_TOKEN] }
+  }
+  if (provider === 'bitbucket') {
+    if (env.BITBUCKET_TOKEN) return { headers: { Authorization: `Bearer ${env.BITBUCKET_TOKEN}` }, secrets: [env.BITBUCKET_TOKEN] }
+    if (env.BITBUCKET_USERNAME && env.BITBUCKET_APP_PASSWORD) {
+      const basic = Buffer.from(`${env.BITBUCKET_USERNAME}:${env.BITBUCKET_APP_PASSWORD}`).toString('base64')
+      return { headers: { Authorization: `Basic ${basic}` }, secrets: [env.BITBUCKET_APP_PASSWORD, basic] }
+    }
+  }
+  return null
+}
+
+export function redact(text, secrets = []) {
+  let out = String(text ?? '')
+  for (const s of secrets) if (s && s.length >= 4) out = out.split(s).join('***')
+  return out
+}
+
+// fetch com prazo; devolve { status, json } ou lança Error já sem segredos.
+async function callApi(fetchFn, method, url, { headers, secrets }, body, timeoutMs, log) {
+  log(`$ ${method} ${url}`)
+  let res
+  try {
+    res = await fetchFn(url, {
+      method,
+      headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  } catch (e) {
+    throw new Error(redact(`${method} ${url}: ${e.name === 'TimeoutError' ? `no answer in ${Math.round(timeoutMs / 1000)} s` : e.message}`, secrets))
+  }
+  const text = await res.text().catch(() => '')
+  let json = null
+  try {
+    json = text ? JSON.parse(text) : null
+  } catch {}
+  return { status: res.status, json, text: redact(text, secrets).slice(0, 500) }
+}
+
+const apiError = (provider, r, secrets) => {
+  const msg = r.json?.error?.message ?? r.json?.message ?? r.json?.error ?? r.text
+  return redact(`${provider} API ${r.status}: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`, secrets).slice(0, 500)
+}
+
+// GitLab: MR já aberta para o branch ou uma nova, marcada Draft. Devolve { url, existed } ou { error }.
+export async function gitlabMergeRequest({ remoteUrl, job, body, creds, fetchFn = globalThis.fetch, timeoutMs = 30_000, log = () => {} }) {
+  const origin = remoteOrigin(remoteUrl)
+  const path = repoPath(remoteUrl)
+  if (!origin || !path) return { error: `gitlab: cannot read host and project from the remote (${redact(remoteUrl, creds.secrets)})` }
+  const base = `${origin}/api/v4/projects/${encodeURIComponent(path)}/merge_requests`
+  const find = async () => {
+    const r = await callApi(fetchFn, 'GET', `${base}?state=opened&source_branch=${encodeURIComponent(job.branch)}`, creds, null, timeoutMs, log)
+    return r.status === 200 && Array.isArray(r.json) && r.json[0]?.web_url ? r.json[0].web_url : null
+  }
+  try {
+    const seen = await find()
+    if (seen) return { url: seen, existed: true }
+    const title = /^(draft|wip):/i.test(job.title) ? job.title : `Draft: ${job.title}`
+    const r = await callApi(fetchFn, 'POST', base, creds, { source_branch: job.branch, target_branch: job.base, title, description: body, remove_source_branch: false }, timeoutMs, log)
+    if ((r.status === 201 || r.status === 200) && r.json?.web_url) return { url: r.json.web_url }
+    if (r.status === 409) {
+      const again = await find()
+      if (again) return { url: again, existed: true }
+    }
+    return { error: apiError('gitlab', r, creds.secrets) }
+  } catch (e) {
+    return { error: redact(e.message, creds.secrets) }
+  }
+}
+
+// Bitbucket Cloud: PR já aberta para o branch ou uma nova em rascunho. Devolve { url, existed } ou { error }.
+export async function bitbucketPullRequest({ remoteUrl, job, body, creds, fetchFn = globalThis.fetch, timeoutMs = 30_000, log = () => {} }) {
+  const path = repoPath(remoteUrl)
+  const [workspace, repo] = path?.split('/') ?? []
+  if (!workspace || !repo) return { error: `bitbucket: cannot read workspace and repository from the remote (${redact(remoteUrl, creds.secrets)})` }
+  const base = `https://api.bitbucket.org/2.0/repositories/${encodeURIComponent(workspace)}/${encodeURIComponent(repo)}/pullrequests`
+  const find = async () => {
+    const q = `source.branch.name="${job.branch.replaceAll('"', '\\"')}" AND state="OPEN"`
+    const r = await callApi(fetchFn, 'GET', `${base}?q=${encodeURIComponent(q)}`, creds, null, timeoutMs, log)
+    return r.status === 200 ? r.json?.values?.[0]?.links?.html?.href ?? null : null
+  }
+  try {
+    const seen = await find()
+    if (seen) return { url: seen, existed: true }
+    const r = await callApi(fetchFn, 'POST', base, creds, { title: job.title, description: body, source: { branch: { name: job.branch } }, destination: { branch: { name: job.base } }, draft: true }, timeoutMs, log)
+    if ((r.status === 201 || r.status === 200) && r.json?.links?.html?.href) return { url: r.json.links.html.href }
+    const again = await find()
+    if (again) return { url: again, existed: true }
+    return { error: apiError('bitbucket', r, creds.secrets) }
+  } catch (e) {
+    return { error: redact(e.message, creds.secrets) }
+  }
+}
+
+export async function openPr(job, def, { exec = spawnSync, log = () => {}, remote = 'origin', env = process.env, fetch: fetchFn = globalThis.fetch, timeoutMs = 30_000 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-pr-'))
   const bodyFile = join(dir, 'body.md')
   const body = prBody(job, def)
   writeFileSync(bodyFile, body)
   const url = exec('git', ['-C', job.worktree, 'remote', 'get-url', remote], { encoding: 'utf8' })
   const remoteUrl = url.status === 0 ? String(url.stdout).trim() : ''
-  const provider = detectProvider(remoteUrl)
+  const provider = detectProvider(remoteUrl, env.FACTORY_PR_PROVIDER)
   const cmds = prCommands(job, bodyFile, { provider, remote, body })
+  // GitLab e Bitbucket com credencial: push e a API REST.
+  const creds = apiCredentials(provider, env)
+  if (creds) {
+    log(`$ ${cmds[0].join(' ')}`)
+    const push = exec(cmds[0][0], cmds[0].slice(1), { encoding: 'utf8', cwd: job.worktree, timeout: 300_000 })
+    if (push.status !== 0) return { ok: false, provider, error: redact(String(push.stderr || push.error).trim(), creds.secrets) }
+    const api = provider === 'gitlab' ? gitlabMergeRequest : bitbucketPullRequest
+    const r = await api({ remoteUrl, job, body, creds, fetchFn, timeoutMs, log })
+    if (r.error) return { ok: false, provider, error: r.error }
+    return { ok: true, provider, url: r.url, ...(r.existed ? { note: t('pr.existed') } : {}) }
+  }
   const cli = cmds[1]?.[0]
   if (cli && !which(cli)) cmds.pop()
   // PR já aberta para o branch (resume, report, segunda tentativa): devolve a existente.

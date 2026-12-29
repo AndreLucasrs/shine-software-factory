@@ -171,7 +171,7 @@ test('PR: provedor pelo remoto e comando de rascunho de cada um', () => {
   assert.equal(prCommands(job, '/b.md', { provider: 'bitbucket' }).length, 1, 'bitbucket: só o push')
 })
 
-test('PR: openPr no Azure lê a URL do JSON; no Bitbucket faz push e devolve o link', () => {
+test('PR: openPr no Azure lê a URL do JSON; no Bitbucket faz push e devolve o link', async () => {
   const dir = tmp('osf-openpr-')
   writeFileSync(join(dir, 'decision.md'), 'ok\n')
   const job = { id: 'x', jobDir: dir, worktree: dir, base: 'main', branch: 'factory/x', title: 'T' }
@@ -190,14 +190,15 @@ test('PR: openPr no Azure lê a URL do JSON; no Bitbucket faz push e devolve o l
     chmodSync(join(bin, 'az'), 0o755)
     process.env.PATH = `${bin}${delimiter}/usr/bin:/bin`
     const azOut = JSON.stringify({ pullRequestId: 42, repository: { webUrl: 'https://dev.azure.com/acme/proj/_git/app' } })
-    let r = openPr(job, def, { exec: fakeExec('https://dev.azure.com/acme/proj/_git/app', azOut) })
+    let r = await openPr(job, def, { exec: fakeExec('https://dev.azure.com/acme/proj/_git/app', azOut), env: {} })
     assert.deepEqual([r.ok, r.provider, r.url], [true, 'azure', 'https://dev.azure.com/acme/proj/_git/app/pullrequest/42'])
-    r = openPr(job, def, { exec: fakeExec('git@bitbucket.org:acme/app.git', '') })
+    r = await openPr(job, def, { exec: fakeExec('git@bitbucket.org:acme/app.git', ''), env: {} })
     assert.equal(r.provider, 'bitbucket')
     assert.match(r.note, /push feito; sem CLI para criar PR em bitbucket/)
     assert.equal(r.url, 'https://bitbucket.org/acme/app/pull-requests/new?source=factory%2Fx&dest=main')
-    r = openPr(job, def, { exec: fakeExec('https://gitlab.example.com/g/app.git', '') })
+    r = await openPr(job, def, { exec: fakeExec('https://gitlab.example.com/g/app.git', ''), env: {} })
     assert.match(r.note, /glab não encontrado/)
+    assert.equal(r.url, 'https://gitlab.example.com/g/app/-/merge_requests/new?merge_request[source_branch]=factory%2Fx&merge_request[target_branch]=main')
   } finally {
     process.env.PATH = old
   }

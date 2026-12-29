@@ -188,7 +188,7 @@ export async function runJob(opts) {
       job.pr = { status: 'not_opened', hint: t('pr.notOpened', { branch }) }
       return
     }
-    const r = openPr(job, def, { log })
+    const r = await openPr(job, def, { log })
     job.pr = r.ok ? { status: r.note ? 'pushed' : 'opened', provider: r.provider, url: r.url, note: r.note } : { status: 'error', provider: r.provider, error: r.error }
   }
 

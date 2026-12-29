@@ -129,7 +129,7 @@ test('resume: worktree em outro branch é recusada; etapa achada pelo id se a f�
   assert.ok(!titles.some((t) => /Spec 2/.test(t)), 'não rodou a etapa nova que ficou antes do cursor')
 })
 
-test('PR já aberta para o branch: devolve a existente em vez de falhar', () => {
+test('PR já aberta para o branch: devolve a existente em vez de falhar', async () => {
   const dir = tmp('osf-prx-')
   writeFileSync(join(dir, 'decision.md'), 'ok\n')
   const job = { id: 'x', jobDir: dir, worktree: dir, base: 'main', branch: 'factory/x', title: 'T' }
@@ -143,7 +143,7 @@ test('PR já aberta para o branch: devolve a existente em vez de falhar', () => 
   const old = process.env.PATH
   try {
     process.env.PATH = `${FAKE_ORCA_DIR}${delimiter}${old}` // garante um "gh" qualquer no PATH? usa o real se houver
-    const r = openPr(job, loadFactory('feature'), { exec })
+    const r = await openPr(job, loadFactory('feature'), { exec, env: {} })
     if (!calls.some((c) => c.startsWith('gh pr view'))) return // sem gh instalado: caminho coberto em outro teste
     assert.equal(r.url, 'https://github.com/acme/app/pull/7')
     assert.match(r.note, /já existia/)
