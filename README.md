@@ -45,6 +45,8 @@ factory run --type sustentacao --card bug.md     # bugfix flow
 factory resume <job> --answer approve            # when it asks you
 ```
 
+> The local engine runs agents without approval prompts; prefer CI or a container. See [Engines](docs/reference.md#engines).
+
 Follow it on Orca's agent kanban or in the [Orca panel](https://github.com/AndreLucasrs/orca-software-factory-plugin) ([use cases](#use-cases)).
 
 Each job ends with a [delivery-lens](https://github.com/AndreLucasrs/delivery-lens) report of what was asked versus what was delivered:

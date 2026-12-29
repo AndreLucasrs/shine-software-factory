@@ -45,6 +45,8 @@ factory run --type sustentacao --card bug.md     # fluxo de bugfix
 factory resume <job> --answer approve            # quando ele te perguntar
 ```
 
+> O motor local roda os agentes sem pedir aprovação a cada comando; prefira CI ou um container. Veja [Engines](docs/reference.md#engines).
+
 Acompanhe no kanban de agentes do Orca ou no [painel do Orca](https://github.com/AndreLucasrs/orca-software-factory-plugin) ([casos de uso](#casos-de-uso)).
 
 Cada job termina com um relatório do [delivery-lens](https://github.com/AndreLucasrs/delivery-lens): o que foi pedido e o que foi entregue.

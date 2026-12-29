@@ -97,6 +97,8 @@ Put `<type>.json` in `<repo>/factory/factories/` and its prompts in `<repo>/fact
 
 ## Engines
 
+> **Heads-up for the local engine.** Nobody is there to approve each command, so every agent runs with its "don't ask" flag (`acceptEdits` for Claude, `--full-auto`, `--yolo`, `--force`, `--allow-all-tools`, `--dangerously-skip-permissions`). The engine still checks the worktree before and after each role, but an agent can run any command your user can. Prefer CI, a container or a dedicated machine, and keep secrets the job doesn't need out of its environment. Override any command in `factory/agents.json`.
+
 | | `orca` | `local` |
 |---|---|---|
 | Used | inside an Orca terminal or chat (`ORCA_TERMINAL_HANDLE` set) | anywhere else: plain terminal, CI |
