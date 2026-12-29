@@ -63,7 +63,7 @@ test('plan aplica --agent papel=id:modelo e passa --model ao worker-start', () =
 test('CLI: factory plan imprime o plano e não chama o orca', () => {
   const r = spawnSync(process.execPath, [join(ROOT, 'bin/factory.js'), 'plan', '--type', 'sustentacao', '--card', 'Bug no login'], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: '/usr/bin:/bin' }, // sem orca no PATH
+    env: { ...process.env, PATH: '/usr/bin:/bin', ORCA_TERMINAL_HANDLE: 'term_1' }, // sem orca no PATH; num terminal do Orca o motor é o orca
   })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /Plano \(dry run\) — fábrica sustentacao/)

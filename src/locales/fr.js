@@ -21,6 +21,11 @@ Utilisation :
   factory list [--repo <dir>] [--json]
       Liste les types de factory et les jobs du repo.
 
+Moteur (plan, run, resume, report) : --engine orca|local ou FACTORY_ENGINE. Par défaut : orca dans un
+terminal ou un chat Orca (ORCA_TERMINAL_HANDLE), sinon local : sans Orca, le CLI de chaque agent tourne en headless
+dans la worktree du job (commandes dans factory/agents.json ou FACTORY_AGENT_<ID>). resume et report reprennent le
+moteur du job.
+
 Toute commande accepte --ui-lang <code> (pt, en, es, de, fr, zh, ja) pour les messages du CLI. Sans lui :
 FACTORY_UI_LANG, puis LC_ALL, LC_MESSAGES et LANG ; sinon anglais.
 
@@ -247,4 +252,19 @@ Types intégrés : feature, sustentacao. Les factories du repo dans <repo>/facto
   'plan.artifacts': 'Artefacts : {dir}/',
   'plan.roles': 'Rôles :',
   'plan.parallel': '(en parallèle)',
+
+  'status.engine': "Moteur : {engine}",
+  'err.badEngine': "moteur invalide \"{engine}\" : utilisez orca ou local (--engine ou FACTORY_ENGINE)",
+  'plan.noteWaitLocal': "attend la fin du processus de l'agent : 0 → completed, sinon → failed ; sortie dans .tasks/{log}",
+  'plan.escalateLocal': "Si ESCALATE (ou tours épuisés) : le job s'arrête en escalated ; répondez avec factory resume {id} --answer <{options}>",
+  'agents.unknown': "l'agent \"{agent}\" (rôle {role}) n'a pas de commande headless pour le moteur local. Connus : {known}. Ajoutez-en une dans factory/agents.json, par ex. {example}, ou définissez {env} ; ou choisissez un autre agent avec --agent {role}=<agent>",
+  'agents.notFound': "agent \"{agent}\" (rôle {role}) : \"{bin}\" n'est pas dans le PATH. Installez-le, choisissez un autre agent avec --agent {role}=<agent> ou pointez {env} (ou factory/agents.json) vers une autre commande",
+  'agents.badFile': "{file} invalide : {error}",
+  'agents.noPrompt': "la commande de l'agent \"{agent}\" ({source}) doit contenir {placeholder}",
+  'agents.badTemplate': "impossible de lire la commande {where} : {detail}",
+  'local.exit': "l'agent s'est terminé avec {code} (log : {log})",
+  'local.spawnFailed': "impossible de lancer {bin} : {error}",
+  'local.timeout': { one: "l'agent n'a pas fini en {n} min ; le moteur l'a arrêté avec ses processus (log : {log})", other: "l'agent n'a pas fini en {n} min ; le moteur l'a arrêté avec ses processus (log : {log})" },
+  'local.worktreeExists': "le chemin de la worktree existe déjà : {path}",
+  'local.worktreeFailed': "git worktree add a échoué : {error}",
 }

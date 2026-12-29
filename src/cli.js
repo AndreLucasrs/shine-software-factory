@@ -8,6 +8,7 @@ import { initRepo } from './init.js'
 import { jobAlive, jobPaths, processAlive, readJob } from './job.js'
 export { jobAlive, processAlive }
 import { OrcaCli } from './orca-adapter.js'
+import { LocalAgents } from './local-adapter.js'
 import { buildPlan, formatPlan } from './plan.js'
 import { languageName } from './prompts.js'
 import { defaultArtifactLang, setUiLang, t } from './i18n.js'
@@ -19,6 +20,19 @@ function stageTimeout() {
   if (!Number.isFinite(v) || v <= 0) throw new Error(t('err.stageTimeout', { value: process.env.FACTORY_STAGE_TIMEOUT_MS }))
   return v
 }
+
+export const ENGINES = ['orca', 'local']
+
+// --engine > FACTORY_ENGINE > the engine saved in job.json (resume/report) > orca inside an Orca
+// terminal or chat (ORCA_TERMINAL_HANDLE), local everywhere else (plain terminal, CI).
+export function pickEngine({ flag = null, env = process.env, saved = null } = {}) {
+  const v = flag || env.FACTORY_ENGINE || saved || (env.ORCA_TERMINAL_HANDLE ? 'orca' : 'local')
+  const e = String(v).trim().toLowerCase()
+  if (!ENGINES.includes(e)) throw new Error(t('err.badEngine', { engine: v }))
+  return e
+}
+
+export const makeAdapter = (engine, repo) => (engine === 'local' ? new LocalAgents({ repo }) : new OrcaCli())
 
 function readCard(v) {
   if (!v) throw new Error(t('err.cardRequired'))
@@ -40,6 +54,7 @@ const OPTS = {
   info: { type: 'string' },
   'info-file': { type: 'string' },
   'no-orca': { type: 'boolean' },
+  engine: { type: 'string' },
   force: { type: 'boolean' },
   json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
@@ -111,8 +126,9 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
       if (cmd === 'run') throw e
     }
     const def = applyAgentOverrides(loadFactory(o.type, { repo }), o.agent ?? [])
+    const engine = pickEngine({ flag: o.engine })
     if (cmd === 'plan') {
-      const plan = buildPlan({ def, card, repo: repo ?? '<repo>', base: o.base ?? (repo ? detectBase(repo) : '<base>'), id: o.id })
+      const plan = buildPlan({ def, card, repo: repo ?? '<repo>', base: o.base ?? (repo ? detectBase(repo) : '<base>'), id: o.id, engine, local: engine === 'local' ? new LocalAgents({ repo }) : null })
       io.out(o.json ? JSON.stringify(plan, null, 2) + '\n' : formatPlan(plan))
       return 0
     }
@@ -120,7 +136,7 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
     const lang = o.lang || process.env.FACTORY_LANG || defaultArtifactLang()
     languageName(lang) // validate early: an invalid code stops here, before the worktree and Run exist
     const tracker = trackerFromSpec(o.tracker)
-    const orca = new OrcaCli()
+    const orca = makeAdapter(engine, repo)
     const job = await runJob({
       def, repo, card, id: o.id, base: o.base, orca, tracker, openPr: o['open-pr'], lang,
       stageTimeoutMs: stageTimeout(),
@@ -141,7 +157,7 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
     const def = applyAgentOverrides(base, [...previous.filter((p) => base.roles[p.split('=')[0]]), ...(o.agent ?? [])])
     const job = await resumeJob({
       def, repo, jobId: id, answer: o.answer, info: o['info-file'] ? readFileSync(o['info-file'], 'utf8').trim() : o.info ?? null, force: o.force,
-      orca: new OrcaCli(), tracker: trackerFromSpec(o.tracker ?? saved.tracker ?? undefined), openPr: o['open-pr'] || undefined,
+      orca: makeAdapter(pickEngine({ flag: o.engine, saved: saved.engine ?? 'orca' }), repo), tracker: trackerFromSpec(o.tracker ?? saved.tracker ?? undefined), openPr: o['open-pr'] || undefined,
       stageTimeoutMs: stageTimeout(),
       log: (m) => io.err(`[factory] ${m}\n`),
     })
@@ -154,7 +170,7 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
     if (!id) throw new Error(t('usage.report'))
     const repo = repoFrom(o.repo)
     const saved = readJob(repo, id)
-    const job = await reportJob({ def: loadFactory(saved.type, { repo }), repo, jobId: id, orca: new OrcaCli(), log: (m) => io.err(`[factory] ${m}\n`), stageTimeoutMs: 30 * 60 * 1000 })
+    const job = await reportJob({ def: loadFactory(saved.type, { repo }), repo, jobId: id, orca: makeAdapter(pickEngine({ flag: o.engine, saved: saved.engine ?? 'orca' }), repo), log: (m) => io.err(`[factory] ${m}\n`), stageTimeoutMs: 30 * 60 * 1000 })
     io.out((job.report ? t('report.done', { file: join(job.jobDir, job.report) }) : t('report.none')) + '\n')
     return job.report ? 0 : 1
   }
@@ -165,7 +181,7 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
     const repo = repoFrom(o.repo)
     const job = readJob(repo, id)
     let orcaInfo = null
-    if (!o['no-orca'] && job.orca?.runId) {
+    if (!o['no-orca'] && job.engine !== 'local' && job.orca?.runId) {
       try {
         const orca = new OrcaCli()
         orcaInfo = { tasks: await orca.listTasks(job.orca.runId), gates: await orca.listGates(job.orca.runId) }
@@ -196,12 +212,12 @@ export function formatStatus(job, orcaInfo) {
     `${t('status.status', { status: job.status })}${job.reason ? ` — ${job.reason}` : ''}${jobAlive(job) === false ? ` ${t('status.dead', { id: job.id })}` : ''}`,
     t('status.base', { base: job.base, head: job.head + (job.headSha ? ` (${job.headSha.slice(0, 10)})` : ''), rounds: job.rounds }),
     t('status.worktree', { path: job.worktree ?? '-' }),
-    t('status.run', { id: job.orca?.runId ?? '-' }),
+    job.engine === 'local' ? t('status.engine', { engine: 'local' }) : t('status.run', { id: job.orca?.runId ?? '-' }),
     '',
     t('status.stages'),
     ...job.stages.map((s) => `  ${(s.round ? `r${s.round} ` : '') + s.id}`.padEnd(16) + ` ${String(s.role).padEnd(18)} ${(s.agent ?? '').padEnd(12)} ${String(s.verdict ?? '-').padEnd(14)} ${s.status}`),
   ]
-  if (job.pending) lines.push('', t('status.pending'), `  ${job.pending.question}`, `  ${t('status.answer', { id: job.id, options: job.pending.options.join('|') })}${job.orca?.gates?.length ? `  ${t('status.orGate', { gates: job.orca.gates.map((g) => g.id).join(', '), id: job.id })}` : ''}`)
+  if (job.pending) lines.push('', t('status.pending'), `  ${job.pending.question}`, `  ${t('status.answer', { id: job.id, options: job.pending.options.join('|') })}${job.orca?.gates?.length && job.engine !== 'local' ? `  ${t('status.orGate', { gates: job.orca.gates.map((g) => g.id).join(', '), id: job.id })}` : ''}`)
   else if (['needs_info', 'not_reproduced'].includes(job.status)) lines.push('', t('status.needInfo', { id: job.id }))
   else if (job.status === 'failed' && job.cursor) lines.push('', t('status.retry', { id: job.id }))
   if (job.pr) lines.push('', `PR: ${job.pr.status}${job.pr.url ? ` ${job.pr.url}` : ''}${job.pr.hint ? ` — ${job.pr.hint}` : ''}`)

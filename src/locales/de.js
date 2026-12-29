@@ -21,6 +21,10 @@ Verwendung:
   factory list [--repo <dir>] [--json]
       Listet die Factory-Typen und die Jobs des Repos.
 
+Engine (plan, run, resume, report): --engine orca|local oder FACTORY_ENGINE. Standard: orca in einem
+Orca-Terminal oder -Chat (ORCA_TERMINAL_HANDLE), sonst local: ohne Orca, die CLI jedes Agenten läuft headless im
+Job-Worktree (Befehle in factory/agents.json oder FACTORY_AGENT_<ID>). resume und report nutzen die Engine des Jobs.
+
 Jeder Befehl akzeptiert --ui-lang <code> (pt, en, es, de, fr, zh, ja) für die CLI-Meldungen. Ohne:
 FACTORY_UI_LANG, dann LC_ALL, LC_MESSAGES und LANG; sonst Englisch.
 
@@ -247,4 +251,19 @@ Eingebaute Typen: feature, sustentacao. Factories des Repos in <repo>/factory/fa
   'plan.artifacts': 'Artefakte: {dir}/',
   'plan.roles': 'Rollen:',
   'plan.parallel': '(parallel)',
+
+  'status.engine': "Engine: {engine}",
+  'err.badEngine': "ungültige Engine \"{engine}\": orca oder local verwenden (--engine oder FACTORY_ENGINE)",
+  'plan.noteWaitLocal': "wartet, bis der Agentenprozess endet: 0 → completed, sonst → failed; Ausgabe in .tasks/{log}",
+  'plan.escalateLocal': "Bei ESCALATE (oder ausgeschöpften Runden): der Job stoppt als escalated; Antwort mit factory resume {id} --answer <{options}>",
+  'agents.unknown': "Agent \"{agent}\" (Rolle {role}) hat keinen Headless-Befehl für die lokale Engine. Bekannt: {known}. Einen in factory/agents.json eintragen, z. B. {example}, oder {env} setzen; oder mit --agent {role}=<agent> einen anderen wählen",
+  'agents.notFound': "Agent \"{agent}\" (Rolle {role}): \"{bin}\" ist nicht im PATH. Installieren, mit --agent {role}=<agent> einen anderen wählen oder {env} (bzw. factory/agents.json) auf einen anderen Befehl setzen",
+  'agents.badFile': "ungültige {file}: {error}",
+  'agents.noPrompt': "der Befehl für Agent \"{agent}\" ({source}) muss {placeholder} enthalten",
+  'agents.badTemplate': "Befehl {where} nicht lesbar: {detail}",
+  'local.exit': "der Agent endete mit {code} (Log: {log})",
+  'local.spawnFailed': "{bin} konnte nicht gestartet werden: {error}",
+  'local.timeout': { one: "der Agent wurde nicht in {n} Min. fertig; die Engine hat ihn und seine Prozesse beendet (Log: {log})", other: "der Agent wurde nicht in {n} Min. fertig; die Engine hat ihn und seine Prozesse beendet (Log: {log})" },
+  'local.worktreeExists': "der Worktree-Pfad existiert bereits: {path}",
+  'local.worktreeFailed': "git worktree add fehlgeschlagen: {error}",
 }

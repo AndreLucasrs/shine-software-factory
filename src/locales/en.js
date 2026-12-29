@@ -1,7 +1,7 @@
 // English: the reference table. Every other locale has exactly these keys and placeholders
 // (test/i18n.test.js). A value is a string or { one, other } for plurals on {n}.
 export default {
-  help: `factory — agent-agnostic software factory on Orca orchestration
+  help: `factory — agent-agnostic software factory, on Orca orchestration or standalone
 
 Usage:
   factory init <repo> [--force]
@@ -10,17 +10,21 @@ Usage:
       Dry run: shows the Run, the Tasks and the Orca commands that run would issue.
   factory run --type <type> --card <text|file> [--repo <dir>] [--id <id>] [--base <branch>]
               [--agent role=id[:model]]... [--lang <code>] [--tracker noop|gh:<n>[@owner/repo]|gl:<n>[@group/project]|az:<id>|jira:<KEY-1>] [--open-pr]
-      Runs the job on Orca (needs Orca open with orchestration enabled in Settings → Experimental).
+      Runs the job. Orca engine: needs Orca open with orchestration enabled (Settings → Experimental).
       --lang sets the artifact language; without it (and without FACTORY_LANG), the UI language is used.
   factory resume <job> [--repo <dir>] [--answer <option>] [--info <text> | --info-file <file>] [--force]
       Resumes a stopped job: needs_info/not_reproduced with --info; escalated with --answer (or the answer
       given in the Orca decision gate); failed restarts from the failed stage; --force resumes a "running" job
-      whose process died. Like run, it must run in an Orca terminal or chat.
+      whose process died. With the Orca engine, run it in an Orca terminal or chat, like run.
   factory report <job> [--repo <dir>]
       Rebuilds the report (delivery-lens and narrator) of a finished job.
   factory status <job> [--repo <dir>] [--json] [--no-orca]
   factory list [--repo <dir>] [--json]
       Lists the factory types and the jobs of the repo.
+
+Engine (plan, run, resume, report): --engine orca|local or FACTORY_ENGINE. Default: orca inside an Orca
+terminal or chat (ORCA_TERMINAL_HANDLE), otherwise local: no Orca, each agent's CLI runs headless in the job
+worktree (commands in factory/agents.json or FACTORY_AGENT_<ID>). resume and report reuse the job's engine.
 
 Any command takes --ui-lang <code> (pt, en, es, de, fr, zh, ja) for the CLI messages. Without it:
 FACTORY_UI_LANG, then LC_ALL, LC_MESSAGES and LANG; otherwise English.
@@ -248,4 +252,19 @@ Built-in types: feature, sustentacao. Repo factories in <repo>/factory/factories
   'plan.artifacts': 'Artifacts: {dir}/',
   'plan.roles': 'Roles:',
   'plan.parallel': '(in parallel)',
+
+  'status.engine': "Engine: {engine}",
+  'err.badEngine': "invalid engine \"{engine}\": use orca or local (--engine or FACTORY_ENGINE)",
+  'plan.noteWaitLocal': "waits for the agent process to exit: 0 → completed, anything else → failed; output in .tasks/{log}",
+  'plan.escalateLocal': "If ESCALATE (or rounds exhausted): the job stops as escalated; answer with factory resume {id} --answer <{options}>",
+  'agents.unknown': "agent \"{agent}\" (role {role}) has no headless command for the local engine. Known: {known}. Add one in factory/agents.json, e.g. {example}, or set {env}; or pick another agent with --agent {role}=<agent>",
+  'agents.notFound': "agent \"{agent}\" (role {role}): \"{bin}\" is not on the PATH. Install it, pick another agent with --agent {role}=<agent>, or point {env} (or factory/agents.json) at another command",
+  'agents.badFile': "invalid {file}: {error}",
+  'agents.noPrompt': "the command for agent \"{agent}\" ({source}) must contain {placeholder}",
+  'agents.badTemplate': "cannot read the command {where}: {detail}",
+  'local.exit': "the agent exited with {code} (log: {log})",
+  'local.spawnFailed': "could not start {bin}: {error}",
+  'local.timeout': { one: "the agent did not finish in {n} min; the engine stopped it and its processes (log: {log})", other: "the agent did not finish in {n} min; the engine stopped it and its processes (log: {log})" },
+  'local.worktreeExists': "the worktree path already exists: {path}",
+  'local.worktreeFailed': "git worktree add failed: {error}",
 }

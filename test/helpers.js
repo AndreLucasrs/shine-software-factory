@@ -72,7 +72,8 @@ export function fakeOrca(scenario = {}) {
   const log = join(dir, 'calls.jsonl')
   const scen = join(dir, 'scenario.json')
   writeFileSync(scen, JSON.stringify(scenario))
-  const env = { ...process.env, FAKE_ORCA_STATE: state, FAKE_ORCA_LOG: log, FAKE_ORCA_SCENARIO: scen, FACTORY_POLL_MS: '5' }
+  // FACTORY_ENGINE: the CLI picks the local engine outside an Orca terminal; these tests drive the Orca one.
+  const env = { ...process.env, FAKE_ORCA_STATE: state, FAKE_ORCA_LOG: log, FAKE_ORCA_SCENARIO: scen, FACTORY_POLL_MS: '5', FACTORY_ENGINE: 'orca' }
   return {
     env,
     log,

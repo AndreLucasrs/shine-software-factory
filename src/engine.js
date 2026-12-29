@@ -1,6 +1,7 @@
-// Engine: percorre as etapas da fábrica sobre a orquestração do Orca.
+// Engine: percorre as etapas da fábrica sobre a orquestração do Orca ou, sem Orca, sobre o motor local.
 // Um job = uma Run. Cada etapa de agente = uma Task com um worker supervisionado (agente por papel).
 // O gate é um script rodado pelo engine (cópia do branch base), não um agente.
+// `orca` é o adaptador: OrcaCli (src/orca-adapter.js) ou LocalAgents (src/local-adapter.js), mesma superfície.
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
@@ -48,6 +49,9 @@ const artifactPath = (tpl, round, role) =>
 export async function runJob(opts) {
   const { def, repo, orca, log = () => {}, tracker = noopTracker } = opts
   const resume = opts.resume ?? null
+  const engine = orca.kind ?? 'orca'
+  // Local engine: every role needs a headless command that is installed, before anything is created.
+  if (!resume) orca.preflight?.(def)
   let job
   if (resume) {
     job = resume.job
@@ -77,12 +81,15 @@ export async function runJob(opts) {
       tracker: tracker.name === 'noop' ? null : tracker.name,
       openPr: Boolean(opts.openPr),
       lang: opts.lang ?? null,
+      engine,
+      // Name kept for the Orca panel: with the local engine these are local ids.
       orca: { runId: null, gates: [] },
       stages: [],
       reason: null,
       createdAt: new Date().toISOString(),
     }
   }
+  job.engine = engine
   const { id, base, branch } = job
   const { dir: jobDir, tasks: tasksDir } = jobPaths(repo, id)
   mkdirSync(tasksDir, { recursive: true })
@@ -119,7 +126,7 @@ export async function runJob(opts) {
     } catch {}
   }, heartbeatMs())
   heartbeat.unref()
-  const orcaLog = join(tasksDir, 'orca.log')
+  const orcaLog = join(tasksDir, orca.logName ?? 'orca.log')
   orca.onCommand = (argv) => appendFileSync(orcaLog, JSON.stringify(argv) + '\n')
   // Ctrl-C, terminal fechado ou kill: o job não fica "running" para sempre e o worker em curso para.
   const activeDispatches = new Set()
@@ -269,7 +276,7 @@ export async function runJob(opts) {
     rmSync(workAbs, { force: true })
     toWork()
     mkdirSync(dirname(workAbs), { recursive: true })
-    const spec = buildWorkerSpec({ def, job: { ...job, jobDir: job.workDir }, stage, roleId, round, maxRounds, artifactAbs: workAbs, feedback, extra })
+    const spec = buildWorkerSpec({ def, job: { ...job, jobDir: job.workDir }, stage, roleId, round, maxRounds, artifactAbs: workAbs, feedback, extra, engine })
     const rec = { id: stage.id, role: roleId, round: round ?? null, agent: role.agent, model: role.model ?? null, artifact: rel, status: 'running', startedAt: new Date().toISOString() }
     job.stages.push(rec)
     save()
@@ -278,7 +285,7 @@ export async function runJob(opts) {
     rec.treeBefore = before.tree
     try {
       rec.taskId = await createTask({ ...stage, id: round ? `${stage.id}-r${round}-${roleId}` : stage.id, title: spec.title.split(': ')[1] }, spec.text, deps)
-      const started = await orca.startWorker({ runId, taskId: rec.taskId, worktree: worktreeSel, agent: role.agent, model: role.model, effort: role.effort })
+      const started = await orca.startWorker({ runId, taskId: rec.taskId, worktree: worktreeSel, agent: role.agent, model: role.model, effort: role.effort, cwd: job.worktree, workDir: job.workDir })
       rec.dispatchId = started.dispatchId
       if (rec.dispatchId) activeDispatches.add(rec.dispatchId)
       save()
@@ -783,6 +790,7 @@ export async function resumeJob(opts) {
 async function resumeLocked(opts) {
   const { repo, jobId, orca, log = () => {} } = opts
   const job = readJob(repo, jobId)
+  opts.orca.preflight?.(opts.def)
   // Jobs de antes do --lang padrão (lang: null) eram escritos no idioma dos prompts, que era
   // português; agora os prompts são em inglês, então fixa o idioma de quem retoma.
   if (!job.lang) job.lang = defaultArtifactLang()
