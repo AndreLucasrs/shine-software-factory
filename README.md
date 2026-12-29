@@ -86,6 +86,7 @@ factory plan --type feature --card card.md                 # dry run: Run, Tasks
 factory run  --type feature --card card.md --id PROJ-123   # the real thing
 factory run  --type sustentacao --card bug.md --agent builder=claude --tracker gh:45
 factory run  --type feature --card card.md --lang en       # artifacts and report in English
+factory status proj-123 --ui-lang ja                       # CLI messages in Japanese
 factory status proj-123
 factory list
 factory resume proj-123 --answer another-round      # after a decision gate
@@ -99,7 +100,20 @@ For a coordinator agent (in an Orca chat, a bot or an automation) to drive this 
 
 ## Languages
 
-`--lang <code>` (or `FACTORY_LANG`) sets the language agents write the artifacts in. Any language code works (`en`, `pt-BR`, `es`, `de`, `ja`…); an invalid code fails before a worktree or Run is created. Only the free text changes: section headings of the requested format, control lines (`VERDICT`, `RISK`, `SURFACES`, `QUESTION`, `SEVERITY`, `TEST_COMMAND`…), verdict values, file names, code and commands stay as they are, because the engine reads them. The same code is passed to `delivery-lens render --lang`, so the report matches. The CLI's own messages are in Portuguese.
+There are two settings: the language of the CLI (what you read in the terminal and the Orca panel) and the language agents write the artifacts in.
+
+**CLI messages** (help, `status`/`list`/`plan`/`init`/`report` output, errors, `[factory]` log lines, the `reason` written to `job.json`, stage titles on the Orca kanban, tracker comments) come in Portuguese (`pt`, pt-BR), English (`en`), Spanish (`es`), German (`de`), French (`fr`), Chinese (`zh`, zh-CN) and Japanese (`ja`). The first of these that is set wins:
+
+1. `--ui-lang <code>` on any command
+2. `FACTORY_UI_LANG`
+3. `LC_ALL`, then `LC_MESSAGES`, then `LANG` (`pt_BR.UTF-8` → `pt`, `ja_JP.UTF-8` → `ja`)
+4. English
+
+An unknown code (or `C`/`POSIX`) falls back to English.
+
+**Artifact language**: `--lang <code>` (or `FACTORY_LANG`) sets the language agents write the artifacts in. Any language code works (`en`, `pt-BR`, `es`, `de`, `ja`, `ko`…); an invalid code fails before a worktree or Run is created. Without either, the job uses the CLI language (`pt` → `pt-BR`, `zh` → `zh-CN`), so someone with `LANG=pt_BR.UTF-8` gets Portuguese artifacts and someone with `LANG=ja_JP.UTF-8` gets Japanese ones without any flag. The choice is saved as `lang` in `job.json`, so `resume` and `report` keep it.
+
+Agent prompts (`roles/*.md` and the spec the engine builds) are in English; a "Language" section tells the agent which language to write in. Only the free text changes: section headings of the requested format (`## Summary`, `## Findings`…), control lines (`VERDICT`, `RISK`, `SURFACES`, `QUESTION`, `SEVERITY`, `TEST_COMMAND`…), verdict values, file names, code and commands stay as they are, because the engine reads them. The same code is passed to `delivery-lens render --lang`, so the report matches. The draft PR's first line follows the job language when the CLI has it, otherwise the CLI language.
 
 ## Factory format
 
@@ -107,7 +121,7 @@ A factory is a JSON file with roles, stages, gate and outputs. A summary of `sus
 
 ```json
 {
-  "id": "sustentacao", "version": 1, "title": "Sustentação (bugfix)",
+  "id": "sustentacao", "version": 1, "title": "Maintenance (bugfix)", "titles": { "pt": "Sustentação (bugfix)" },
   "roles": {
     "triage":     { "prompt": "roles/triage.md",     "agent": "claude", "model": null, "access": "read-only" },
     "reproducer": { "prompt": "roles/reproducer.md", "agent": "codex",  "model": null, "access": "tests-only" },
@@ -135,6 +149,7 @@ A factory is a JSON file with roles, stages, gate and outputs. A summary of `sus
 - **Stages** (`kind`): `agent` (one role, one artifact, one verdict), `loop` (repeats `steps` until everything passes or `maxRounds`), `gate` (script, only inside a loop), `review` (reviewers in parallel, with `when: surface:<name>`), `decision` (approver; `ESCALATE` becomes an Orca decision gate).
 - **Verdict**: each role writes a `VERDICT: <value>` line in its artifact (plus fields such as `RISK:`, `SURFACES:`, `QUESTION:`, and findings under `## Findings` as `- [high] file:line text`). The engine reads that; `worker_done` is only a summary.
 - **Access**: `read-only` (the engine fails the step if the tree changes), `tests-only` (test files only), `write`.
+- **Titles**: `title` (English) names the factory and each stage; an optional `titles` map (`{ "pt": "…", "ja": "…" }`) gives the title per CLI language. Orca task titles and the CLI use it; ids never change.
 - Validation runs on load and points at the failing path (`$.stages[2].steps[2].reviewers[1].when: …`). It also checks for unknown roles, verdicts outside `values`, reviewers with write access, loops without a builder and missing prompts.
 
 ## Adding a new type
@@ -153,7 +168,7 @@ Examples the format already supports:
 
 ## Following a job
 
-- **Orca's agent kanban**: each step is a Task in the job's Run, with the worker of that role's agent; the title is `<type>/<id>: <stage>`. The gate and the human decision show up as Tasks without a worker.
+- **Orca's agent kanban**: each step is a Task in the job's Run, with the worker of that role's agent; the title is `<type>/<id>: <stage>`, with the stage title in the CLI language. The gate and the human decision show up as Tasks without a worker.
 - **`factory status <job>`** and **`factory/jobs/<id>/job.json`**: status (`running`, `needs_info`, `rejected`, `not_reproduced`, `escalated`, `approved`, `failed`), rounds, verdict and agent of each stage, Run/Task/Dispatch ids, pending decision gates.
 - **Card comments**: `--tracker` comments on start, on each stage and at the end, using each tracker's CLI: `gh:<issue>[@owner/repo]` (`gh issue comment`), `gl:<iid>[@group/project]` (`glab issue note`), `az:<id>` (`az boards work-item update --discussion`, in HTML) and `jira:<KEY-1>` ([jira-cli](https://github.com/ankitpokhrel/jira-cli), `jira issue comment add`). The tracker is saved in the job, so a resume keeps commenting. The interface (`src/tracker.js`) is `comment(job, event)`; Linear and others can be added by implementing that function.
 - **Report**: if `delivery-lens` is on the PATH, the last step runs `delivery-lens extract`; if the job reached code (approved or escalated), the read-only `narrator` role reads the extraction and the diff and writes `narrative.json` (sequence flows, flowcharts, risks), which goes through `delivery-lens validate`; then `render --context <jobDir>` writes `report.html` into the job folder. Without the binary, the step is skipped.
@@ -227,7 +242,7 @@ All of them live in `src/orca-adapter.js`, the only file that knows about `orca`
 
 ## Testing
 
-`npm test` runs 88 tests with `node:test` on Node 24: schema validation and the extra rules, with their error messages; `plan` for both templates and with `--agent`; the engine driving a **fake `orca` on the PATH** (`test/fake-orca/orca`) that records every call and simulates workers (artifact with verdict, commits, `worker_done`, a worker that exits without reporting, a slow worker). Scenarios include the happy path, three parallel reviewers by surface, a gate failing once, exhausted rounds → decision gate, intake `NEEDS_INFO`, a reviewer that changes the tree, a reproducer touching production code, `NOT_REPRODUCED`, an artifact without a verdict, a missing gate on the base, bugfix end to end with the real regression gate, resume paths, `--lang`, the CLI and the tracker. The gate is tested in temporary git repos: clean change, failing test, guarded paths (including `factory.conf` itself), extra guarded paths, secrets (without leaking them in the log), regression fail-on-base/pass-on-job, a test that already passes on the base, no new test, a test that keeps failing, `REQUIRE_REGRESSION_TEST` in the conf. Also `init`, the PR body and commands, and `delivery-lens` present and missing.
+`npm test` runs 95 tests with `node:test` on Node 24: schema validation and the extra rules, with their error messages; `plan` for both templates and with `--agent`; the engine driving a **fake `orca` on the PATH** (`test/fake-orca/orca`) that records every call and simulates workers (artifact with verdict, commits, `worker_done`, a worker that exits without reporting, a slow worker). Scenarios include the happy path, three parallel reviewers by surface, a gate failing once, exhausted rounds → decision gate, intake `NEEDS_INFO`, a reviewer that changes the tree, a reproducer touching production code, `NOT_REPRODUCED`, an artifact without a verdict, a missing gate on the base, bugfix end to end with the real regression gate, resume paths, `--lang`, the CLI and the tracker, and the CLI languages (every locale has the same keys and placeholders as English; help, status and a resume error change with the language; the artifact language defaults to the CLI language). The gate is tested in temporary git repos: clean change, failing test, guarded paths (including `factory.conf` itself), extra guarded paths, secrets (without leaking them in the log), regression fail-on-base/pass-on-job, a test that already passes on the base, no new test, a test that keeps failing, `REQUIRE_REGRESSION_TEST` in the conf. Also `init`, the PR body and commands, and `delivery-lens` present and missing.
 
 Beyond the suite, the factory has been run against a real Orca with real agents, including an escalation and a resume. PR creation and tracker comments for GitLab, Azure DevOps, Bitbucket and Jira are covered only by tests. Start with a small card, run `factory plan` first, and read the whole result.
 
