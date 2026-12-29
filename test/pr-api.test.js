@@ -134,3 +134,10 @@ test('without credentials: Bitbucket pushes and returns the new-PR link; no API 
   assert.equal(r.url, 'https://bitbucket.org/acme/app/pull-requests/new?source=factory%2Fx&dest=main')
   assert.equal(f.calls.length, 0)
 })
+
+test('Bitbucket: an Atlassian API token (BITBUCKET_EMAIL + BITBUCKET_API_TOKEN) is sent as Basic auth', async () => {
+  const { apiCredentials } = await import('../src/outputs.js')
+  const c = apiCredentials('bitbucket', { BITBUCKET_EMAIL: 'dev@example.invalid', BITBUCKET_API_TOKEN: 'tok' })
+  assert.equal(c.headers.Authorization, `Basic ${Buffer.from('dev@example.invalid:tok').toString('base64')}`)
+  assert.ok(c.secrets.includes('tok'))
+})

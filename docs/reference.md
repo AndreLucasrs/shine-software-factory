@@ -159,7 +159,7 @@ Draft PRs with `--open-pr`:
 | GitLab (gitlab.com, self-hosted, or `FACTORY_PR_PROVIDER=gitlab`) | REST API, `Draft:` MR | `GITLAB_TOKEN` (or `CI_JOB_TOKEN`) |
 | GitLab, no token | `glab mr create --draft` | `glab` on PATH |
 | Azure DevOps | `az repos pr create --draft` | `az` logged in |
-| Bitbucket Cloud | REST API, `draft: true` | `BITBUCKET_TOKEN`, or `BITBUCKET_USERNAME` + `BITBUCKET_APP_PASSWORD` |
+| Bitbucket Cloud | REST API, `draft: true` | `BITBUCKET_EMAIL` + `BITBUCKET_API_TOKEN` (Atlassian API token with repository and pull request scopes), or `BITBUCKET_TOKEN` (access token), or the older `BITBUCKET_USERNAME` + `BITBUCKET_APP_PASSWORD` |
 | No credentials or CLI, other hosts | push + new-PR link (GitHub, GitLab, Bitbucket) | — |
 
 An open PR for the branch is returned instead of a new one.
@@ -168,7 +168,7 @@ An open PR for the branch is returned instead of a new one.
 
 | Gap | State |
 |---|---|
-| PRs and card comments on Azure DevOps, Bitbucket, Jira | covered by tests only (fake CLIs and a fake `fetch`); no real run yet. GitHub and GitLab (draft MR through the API, reused on a second call) were checked for real |
+| PRs and card comments on Azure DevOps and Jira | covered by tests only (fake CLIs and a fake `fetch`); no real run yet. GitHub, GitLab and Bitbucket were checked for real (draft opened through the API, reused on a second call) |
 | Orca JSON field names | undocumented by Orca; confirmed against Orca 1.4.326. A rename only touches `src/orca-adapter.js`, covered by `test/orca-contract.test.js` |
 | Runtime | needs Orca (the app running) and Node 24 |
 

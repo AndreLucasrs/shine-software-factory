@@ -139,9 +139,12 @@ export function apiCredentials(provider, env = process.env) {
   }
   if (provider === 'bitbucket') {
     if (env.BITBUCKET_TOKEN) return { headers: { Authorization: `Bearer ${env.BITBUCKET_TOKEN}` }, secrets: [env.BITBUCKET_TOKEN] }
-    if (env.BITBUCKET_USERNAME && env.BITBUCKET_APP_PASSWORD) {
-      const basic = Buffer.from(`${env.BITBUCKET_USERNAME}:${env.BITBUCKET_APP_PASSWORD}`).toString('base64')
-      return { headers: { Authorization: `Basic ${basic}` }, secrets: [env.BITBUCKET_APP_PASSWORD, basic] }
+    // Atlassian API token (e-mail + token) ou o app password antigo (usuário + senha de app).
+    const user = env.BITBUCKET_EMAIL ?? env.BITBUCKET_USERNAME
+    const pass = env.BITBUCKET_API_TOKEN ?? env.BITBUCKET_APP_PASSWORD
+    if (user && pass) {
+      const basic = Buffer.from(`${user}:${pass}`).toString('base64')
+      return { headers: { Authorization: `Basic ${basic}` }, secrets: [pass, basic] }
     }
   }
   return null

@@ -1,6 +1,6 @@
 {
   "name": "shine-software-factory",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Agent-agnostic software factory on Orca orchestration: a card or bug report becomes a draft PR, with a gate from the base branch, cross-model reviewers and human decisions.",
   "type": "module",
   "private": true,
