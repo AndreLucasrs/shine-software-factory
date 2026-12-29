@@ -23,6 +23,8 @@ export const isTestFile = (f) => {
   return /\.(test|spec)s?\.[a-z0-9]+$/i.test(name) || /_(test|spec)\.[a-z0-9]+$/i.test(name) || /^test_.+\.[a-z0-9]+$/i.test(name) || /[a-z0-9](Test|Tests|Spec|IT)\.[a-z0-9]+$/.test(name)
 }
 
+const heartbeatMs = () => Math.max(10, Number(process.env.FACTORY_HEARTBEAT_MS) || 30_000)
+
 // Who writes the regression test: a tests-only role in a factory that requires one (the reproducer).
 export const recordsProtectedTests = (def, roleId) => def.roles[roleId]?.access === 'tests-only' && Boolean(def.gate?.regression?.required)
 
@@ -88,6 +90,7 @@ export async function runJob(opts) {
   const openPrWanted = opts.openPr ?? job.openPr
   // Quem está rodando o job: o painel e o status mostram quando o processo morreu.
   job.process = { pid: process.pid, host: hostname(), terminal: process.env.ORCA_TERMINAL_HANDLE ?? null, startedAt: new Date().toISOString() }
+  job.process.heartbeatAt = job.process.startedAt
   if (resume) job.resumes.at(-1).terminal = job.process.terminal
 
   const ctx = {
@@ -106,11 +109,22 @@ export async function runJob(opts) {
     job.cursor = { ...cursor, stageId: def.stages[cursor.stage]?.id ?? null }
     save()
   }
+  // Heartbeat: status, list and the Orca panel treat a running job whose heartbeatAt is too old as dead,
+  // even from another machine. Same atomic write as every save().
+  const heartbeat = setInterval(() => {
+    if (job.status !== 'running') return
+    job.process.heartbeatAt = new Date().toISOString()
+    try {
+      save()
+    } catch {}
+  }, heartbeatMs())
+  heartbeat.unref()
   const orcaLog = join(tasksDir, 'orca.log')
   orca.onCommand = (argv) => appendFileSync(orcaLog, JSON.stringify(argv) + '\n')
   // Ctrl-C, terminal fechado ou kill: o job não fica "running" para sempre e o worker em curso para.
   const activeDispatches = new Set()
   const onSignal = (sig) => {
+    clearInterval(heartbeat)
     for (const d of activeDispatches) orca.stopWorkerSync?.(d)
     if (job.status === 'running') {
       Object.assign(job, { status: 'failed', reason: t('reason.interrupted', { signal: sig, id }), endedAt: new Date().toISOString() })
@@ -124,6 +138,7 @@ export async function runJob(opts) {
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
   if (opts.handleSignals !== false) for (const sg of signals) process.on(sg, onSignal)
   const cleanup = () => {
+    clearInterval(heartbeat)
     for (const sg of signals) process.removeListener(sg, onSignal)
     releaseLock()
   }

@@ -60,6 +60,18 @@ export function processAlive(p) {
   }
 }
 
+// Heartbeat older than this means the process stopped, whatever the host (the Orca panel reads the same rule).
+export const HEARTBEAT_STALE_MS = 120_000
+
+// Is a running job still being driven? With heartbeatAt, only its age counts; without it (jobs from
+// older versions), the local pid check, and another host counts as alive. Not running: null.
+export function jobAlive(job, now = Date.now()) {
+  if (job?.status !== 'running') return null
+  const beat = Date.parse(job.process?.heartbeatAt ?? '')
+  if (Number.isFinite(beat)) return now - beat <= HEARTBEAT_STALE_MS
+  return processAlive(job.process)
+}
+
 // Trava por job: só um run/resume/report por vez (dois cliques no painel, dois terminais).
 // Trava de processo morto na mesma máquina é tomada.
 export function acquireLock(repo, id) {

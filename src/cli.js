@@ -5,8 +5,8 @@ import { parseArgs } from 'node:util'
 import { applyAgentOverrides, listFactories, loadFactory } from './factory-def.js'
 import { detectBase, repoRoot } from './git.js'
 import { initRepo } from './init.js'
-import { jobPaths, processAlive, readJob } from './job.js'
-export { processAlive }
+import { jobAlive, jobPaths, processAlive, readJob } from './job.js'
+export { jobAlive, processAlive }
 import { OrcaCli } from './orca-adapter.js'
 import { buildPlan, formatPlan } from './plan.js'
 import { languageName } from './prompts.js'
@@ -79,7 +79,7 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
         } catch (e) {
           return { id: j, status: 'corrupted', reason: e.message, updatedAt: null }
         }
-        return { id: x.id, type: x.type, title: x.title, status: x.status, alive: x.status === 'running' ? processAlive(x.process) : null, reason: x.reason, rounds: x.rounds, updatedAt: x.updatedAt, pending: x.pending ?? null, report: x.report ?? null, jobDir: x.jobDir }
+        return { id: x.id, type: x.type, title: x.title, status: x.status, alive: jobAlive(x), reason: x.reason, rounds: x.rounds, updatedAt: x.updatedAt, pending: x.pending ?? null, report: x.report ?? null, jobDir: x.jobDir }
       }
       io.out(JSON.stringify({ repo, factories: [...listFactories(repo)].map(([type, file]) => ({ type, file })), jobs: jobs.map(summary).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))) }, null, 2) + '\n')
       return 0
@@ -173,7 +173,7 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s), err
         orcaInfo = { error: e.message }
       }
     }
-    io.out(o.json ? JSON.stringify({ job, orca: orcaInfo }, null, 2) + '\n' : formatStatus(job, orcaInfo))
+    io.out(o.json ? JSON.stringify({ job, alive: jobAlive(job), orca: orcaInfo }, null, 2) + '\n' : formatStatus(job, orcaInfo))
     return 0
   }
 
@@ -193,7 +193,7 @@ export function formatStatus(job, orcaInfo) {
   walk(job.jobDir)
   const lines = [
     t('status.job', { id: job.id, type: job.type, title: job.title }),
-    `${t('status.status', { status: job.status })}${job.reason ? ` — ${job.reason}` : ''}${job.status === 'running' && job.process && !processAlive(job.process) ? ` ${t('status.dead', { id: job.id })}` : ''}`,
+    `${t('status.status', { status: job.status })}${job.reason ? ` — ${job.reason}` : ''}${jobAlive(job) === false ? ` ${t('status.dead', { id: job.id })}` : ''}`,
     t('status.base', { base: job.base, head: job.head + (job.headSha ? ` (${job.headSha.slice(0, 10)})` : ''), rounds: job.rounds }),
     t('status.worktree', { path: job.worktree ?? '-' }),
     t('status.run', { id: job.orca?.runId ?? '-' }),
