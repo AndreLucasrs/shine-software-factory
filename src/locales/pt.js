@@ -137,6 +137,7 @@ Tipos embutidos: feature, sustentacao. Fábricas do repo em <repo>/factory/facto
   'reason.worker': '{role}: worker {status}',
   'reason.readOnlyViolation': '{role} é somente leitura e mudou a worktree: {files}',
   'reason.testsOnlyViolation': '{role} só pode mudar testes e mudou: {files}',
+  'reason.protectedTests': '{role} mudou ou apagou o teste de regressão do reprodutor: {files}',
   'reason.noArtifact': '{role}: artefato não foi escrito ({path})',
   'reason.badVerdict': '{role}: VERDICT ausente ou inválido em {path} (esperado: {values})',
   'reason.stageGone': 'retomada: a etapa "{stage}" não existe mais na fábrica {factory}',

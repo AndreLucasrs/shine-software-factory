@@ -137,6 +137,7 @@ Eingebaute Typen: feature, sustentacao. Factories des Repos in <repo>/factory/fa
   'reason.worker': '{role}: Worker {status}',
   'reason.readOnlyViolation': '{role} ist schreibgeschützt und hat die Worktree geändert: {files}',
   'reason.testsOnlyViolation': '{role} darf nur Tests ändern und hat geändert: {files}',
+  'reason.protectedTests': '{role} hat den Regressionstest des Reproduzenten geändert oder gelöscht: {files}',
   'reason.noArtifact': '{role}: das Artefakt wurde nicht geschrieben ({path})',
   'reason.badVerdict': '{role}: VERDICT fehlt oder ist ungültig in {path} (erwartet: {values})',
   'reason.stageGone': 'Fortsetzen: die Stufe "{stage}" existiert in der Factory {factory} nicht mehr',

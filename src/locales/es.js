@@ -137,6 +137,7 @@ Tipos incluidos: feature, sustentacao. Las fábricas del repo en <repo>/factory/
   'reason.worker': '{role}: worker {status}',
   'reason.readOnlyViolation': '{role} es de solo lectura y cambió la worktree: {files}',
   'reason.testsOnlyViolation': '{role} solo puede cambiar tests y cambió: {files}',
+  'reason.protectedTests': '{role} cambió o borró el test de regresión del reproductor: {files}',
   'reason.noArtifact': '{role}: no se escribió el artefacto ({path})',
   'reason.badVerdict': '{role}: VERDICT ausente o no válido en {path} (esperado: {values})',
   'reason.stageGone': 'reanudación: la etapa "{stage}" ya no existe en la fábrica {factory}',

@@ -10,6 +10,7 @@
 #   FACTORY_REGRESSION=1          requires a regression test (sustentacao factory)
 #   FACTORY_REGRESSION_CMD="..."  regression test command ({files} = tests in the diff)
 #   FACTORY_EXTRA_GUARDED="a b"   extra guarded paths declared by the factory (only added)
+#   FACTORY_REGRESSION_TESTS      the reproducer's tests, one per line; when set, the regression check uses exactly these
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
@@ -195,9 +196,16 @@ if [ -z "$r_cmd" ]; then
 fi
 [ "${FACTORY_DRY_RUN:-0}" = "1" ] && { echo "GATE OK (dry run)"; exit 0; }
 
-# Tests the job added or changed (committed or not).
+# The reproducer's tests when the engine passes them; otherwise the tests the job added or changed (committed or not).
 read -r -a pats <<< "$REGRESSION_TEST_PATTERNS"
 tests=()
+if [ -n "${FACTORY_REGRESSION_TESTS:-}" ]; then
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    if [ ! -f "$f" ]; then echo "FAILED: the reproducer's regression test is missing: $f"; exit 1; fi
+    tests+=("$f")
+  done <<< "$FACTORY_REGRESSION_TESTS"
+else
 while IFS= read -r f; do
   [ -z "$f" ] && continue
   [ -f "$f" ] || continue
@@ -206,6 +214,7 @@ while IFS= read -r f; do
     if [[ "$f" == $p ]] || [[ "$(basename "$f")" == $p ]]; then tests+=("$f"); break; fi
   done
 done < <( { git diff --name-only "$DIFF_BASE"; git ls-files --others --exclude-standard; } | sort -u)
+fi
 
 if [ "${#tests[@]}" -eq 0 ]; then
   echo "FAILED: no new or changed test in the diff (patterns: $REGRESSION_TEST_PATTERNS)."

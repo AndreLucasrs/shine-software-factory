@@ -137,6 +137,7 @@ Types intégrés : feature, sustentacao. Les factories du repo dans <repo>/facto
   'reason.worker': '{role} : worker {status}',
   'reason.readOnlyViolation': '{role} est en lecture seule et a modifié la worktree : {files}',
   'reason.testsOnlyViolation': '{role} ne peut modifier que des tests et a modifié : {files}',
+  'reason.protectedTests': '{role} a modifié ou supprimé le test de régression du reproducteur : {files}',
   'reason.noArtifact': "{role} : l'artefact n'a pas été écrit ({path})",
   'reason.badVerdict': '{role} : VERDICT absent ou invalide dans {path} (attendu : {values})',
   'reason.stageGone': "reprise : l'étape \"{stage}\" n'existe plus dans la factory {factory}",

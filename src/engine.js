@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { changedSince, detectBase, tryGit, treeSnapshot, worktreeForBranch } from './git.js'
+import { changedSince, detectBase, tryGit, treeSnapshot, worktreeForBranch, worktreeTree } from './git.js'
 import { acquireLock, allocateJobId, cardTitle, jobPaths, processAlive, readJob, writeJob } from './job.js'
 import { HUMAN_ANSWER, buildWorkerSpec } from './prompts.js'
 import { t, titleOf, defaultArtifactLang } from './i18n.js'
@@ -21,6 +21,21 @@ export const isTestFile = (f) => {
   if (/(^|\/)(tests?|__tests__|specs?)\//i.test(f)) return true
   const name = basename(f)
   return /\.(test|spec)s?\.[a-z0-9]+$/i.test(name) || /_(test|spec)\.[a-z0-9]+$/i.test(name) || /^test_.+\.[a-z0-9]+$/i.test(name) || /[a-z0-9](Test|Tests|Spec|IT)\.[a-z0-9]+$/.test(name)
+}
+
+// Who writes the regression test: a tests-only role in a factory that requires one (the reproducer).
+export const recordsProtectedTests = (def, roleId) => def.roles[roleId]?.access === 'tests-only' && Boolean(def.gate?.regression?.required)
+
+// { path, blob } of each test file at the worktree HEAD (files not at HEAD are left out).
+export function protectTests(worktree, files) {
+  return [...new Set(files)].filter(isTestFile).map((path) => ({ path, blob: tryGit(worktree, ['rev-parse', '--verify', '--quiet', `HEAD:${path}`]) })).filter((p) => p.blob)
+}
+
+// Protected tests whose content in the worktree (committed or not) is no longer the recorded blob.
+export function protectedChanges(worktree, protectedTests) {
+  const tree = worktreeTree(worktree)
+  if (!tree) return []
+  return protectedTests.filter((p) => tryGit(worktree, ['rev-parse', '--verify', '--quiet', `${tree}:${p.path}`]) !== p.blob)
 }
 
 const artifactPath = (tpl, round, role) =>
@@ -177,7 +192,7 @@ export async function runJob(opts) {
     }
     return finish('escalated', reason ?? question)
   }
-  const violated = (r) => escalate(r.reason, ['discard', 'continue', 'reject'], r.reason, 'violation', { headBefore: r.rec.headBefore ?? null, treeBefore: r.rec.treeBefore ?? null, files: r.rec.violationFiles ?? [] })
+  const violated = (r) => escalate(r.reason, ['discard', 'continue', 'reject'], r.reason, 'violation', { headBefore: r.rec.headBefore ?? null, treeBefore: r.rec.treeBefore ?? null, files: r.rec.violationFiles ?? [], ...(r.restore ? { restore: r.restore } : {}) })
   const stageAsked = (question, reason) => escalate(question, ['continue', 'reject'], reason, 'stage')
 
   // ------------------------------------------------------------ preparação
@@ -285,6 +300,17 @@ export async function runJob(opts) {
         return { ok: false, violation: true, rec, reason: t('reason.testsOnlyViolation', { role: roleId, files: bad.join(', ') }) }
       }
     }
+    // The reproducer's regression test is fixed: a later role that changes or deletes it is a violation,
+    // and discard puts back the reproducer's version (the recorded blob).
+    const protectsHere = recordsProtectedTests(def, roleId)
+    if (role.access !== 'read-only' && !protectsHere && job.protectedTests?.length) {
+      const touched = protectedChanges(job.worktree, job.protectedTests)
+      if (touched.length) {
+        rec.status = 'violation'
+        rec.violationFiles = touched.map((p) => p.path)
+        return { ok: false, violation: true, rec, restore: touched, reason: t('reason.protectedTests', { role: roleId, files: rec.violationFiles.join(', ') }) }
+      }
+    }
     // The gate looks at the worktree, but the PR carries only commits: what the role left uncommitted becomes a commit.
     if (role.access !== 'read-only' && commitLeftovers(job.worktree, `factory: ${roleId} left uncommitted changes${round ? ` (round ${round})` : ''}`)) {
       rec.autoCommitted = true
@@ -305,6 +331,10 @@ export async function runJob(opts) {
       return { ok: false, rec, parsed, reason: t('reason.badVerdict', { role: roleId, path: rel, values: stage.verdict.values.join(', ') }) }
     }
     rec.status = stage.verdict.pass.includes(parsed.verdict) ? 'passed' : 'not_passed'
+    if (protectsHere && rec.status === 'passed') {
+      job.protectedTests = protectTests(job.worktree, files)
+      rec.protectedTests = job.protectedTests.map((p) => p.path)
+    }
     save()
     await notify({ kind: 'stage', stage: stage.id, verdict: parsed.verdict, message: t(round ? 'notify.stageRound' : 'notify.stage', { title: titleOf(stage), round, verdict: parsed.verdict, role: roleId, agent: role.agent }) })
     return { ok: true, rec, parsed }
@@ -361,6 +391,8 @@ export async function runJob(opts) {
         FACTORY_REGRESSION: def.gate.regression?.required ? '1' : '0',
         FACTORY_REGRESSION_CMD: def.gate.regression?.command ?? ctx.fields.TEST_COMMAND ?? '',
         FACTORY_EXTRA_GUARDED: (def.gate.guardedPaths ?? []).join(' '),
+        // The reproducer's tests (one path per line): the regression check runs exactly these.
+        FACTORY_REGRESSION_TESTS: (job.protectedTests ?? []).map((p) => p.path).join('\n'),
       }
       const fd = openSync(outFile, 'w')
       try {
@@ -661,6 +693,7 @@ function planEscalated(job, def, p, opt, human, info) {
       start: { ...p.cursor },
       revert: opt === 'discard' ? p.headBefore ?? null : undefined,
       discard: opt === 'discard',
+      acceptProtected: opt === 'continue' && Boolean(p.restore?.length),
       feedback: human,
       answer: opt,
       note: t(opt === 'discard' ? 'note.discarded' : 'note.accepted'),
@@ -685,7 +718,7 @@ export function commitLeftovers(worktree, message) {
 //  - cópia de cada arquivo mexido em <backupDir>/ (o trabalho legítimo de antes fica onde estava);
 //  - commits novos do papel num branch factory-discarded/<job>-<n>, e reset --mixed para o HEAD de antes;
 //  - cada arquivo volta ao conteúdo da foto de antes da etapa (ou some, se não existia).
-export function discardChanges(worktree, { headBefore, treeBefore, files = [] }, jobId, backupDir) {
+export function discardChanges(worktree, { headBefore, treeBefore, files = [], restore = [] }, jobId, backupDir) {
   const kept = []
   if (!treeBefore) throw new Error(t('err.noTreeBefore'))
   for (const f of files) {
@@ -704,9 +737,11 @@ export function discardChanges(worktree, { headBefore, treeBefore, files = [] },
     if (tryGit(worktree, ['reset', '-q', '--mixed', headBefore]) === null) throw new Error(t('err.gitReset', { sha: headBefore }))
     kept.push(`branch ${name}`)
   }
+  // Protected tests go back to the recorded blob (the reproducer's version), not to the stage's "before".
+  const pinned = new Map(restore.filter((p) => p.blob).map((p) => [p.path, p.blob]))
   for (const f of files) {
     const dst = join(worktree, f)
-    const blob = spawnSync('git', ['cat-file', 'blob', `${treeBefore}:${f}`], { cwd: worktree, maxBuffer: 256 * 1024 * 1024 })
+    const blob = spawnSync('git', ['cat-file', 'blob', pinned.get(f) ?? `${treeBefore}:${f}`], { cwd: worktree, maxBuffer: 256 * 1024 * 1024 })
     if (blob.status === 0) {
       mkdirSync(dirname(dst), { recursive: true })
       writeFileSync(dst, blob.stdout)
@@ -786,6 +821,12 @@ async function resumeLocked(opts) {
     const kept = discardChanges(job.worktree, job.pending, job.id, join(job.jobDir ?? jobPaths(repo, job.id).dir, 'discarded', String((job.resumes?.length ?? 0) + 1)))
     if (kept.length) log(t('log.discardKept', { list: kept.join(', ') }))
   }
+  if (plan.acceptProtected && job.protectedTests?.length) {
+    // The person accepted the change to the regression test: the new version is the protected one.
+    // A deleted one stops being protected. The worktree may still have it uncommitted: the next stage commits it.
+    commitLeftovers(job.worktree, 'factory: accepted change to the regression test')
+    job.protectedTests = protectTests(job.worktree, job.protectedTests.map((p) => p.path))
+  }
   if (plan.addInfo) {
     job.card = `${job.card}\n\n## Additional information (${new Date().toISOString().slice(0, 10)})\n\n${plan.addInfo}`
   }
@@ -801,7 +842,7 @@ async function resumeLocked(opts) {
       renameSync(join(dir, f), join(archive, f))
     }
     if (job.workDir) rmSync(job.workDir, { recursive: true, force: true })
-    Object.assign(job, { attempt: n + 1, surfaces: [], fields: {}, ctx: null, rounds: 0, reviews: null, passed: false, extraRounds: 0 })
+    Object.assign(job, { attempt: n + 1, surfaces: [], fields: {}, ctx: null, rounds: 0, reviews: null, passed: false, extraRounds: 0, protectedTests: [] })
   }
   if (plan.extraRounds !== undefined) job.extraRounds = plan.extraRounds
   job.resumes = [...(job.resumes ?? []), { at: new Date().toISOString(), from: job.status, answer: plan.answer ?? null, info: Boolean(info), start: plan.start }]

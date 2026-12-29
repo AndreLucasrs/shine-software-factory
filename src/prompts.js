@@ -94,6 +94,17 @@ export function buildWorkerSpec({ def, job, stage, roleId, round, maxRounds, art
   if (reads.length) {
     lines.push('### Read first', '', ...reads.map((f) => `- ${f}`), '')
   }
+  if (job.protectedTests?.length && role.access === 'write') {
+    lines.push(
+      '### Protected regression tests',
+      '',
+      'Written by the reproducer and fixed for the rest of the job. Do not change, weaken, skip or delete them; make them pass by fixing the code. ' +
+        'The engine compares them after your stage and escalates any change.',
+      '',
+      ...job.protectedTests.map((p) => `- ${p.path}`),
+      '',
+    )
+  }
   if (extra) lines.push(extra, '')
   if (feedback) lines.push(feedback.startsWith(HUMAN_ANSWER) ? '### Answer from the person following the job (read this first)' : '### Fix this first (previous round)', '', feedback, '')
   const lang = languageName(job.lang)

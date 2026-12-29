@@ -137,6 +137,7 @@ FACTORY_UI_LANG、LC_ALL、LC_MESSAGES 和 LANG；否则为英语。
   'reason.worker': '{role}：worker {status}',
   'reason.readOnlyViolation': '{role} 是只读的，却修改了 worktree：{files}',
   'reason.testsOnlyViolation': '{role} 只能修改测试，却修改了：{files}',
+  'reason.protectedTests': '{role} 修改或删除了复现者的回归测试：{files}',
   'reason.noArtifact': '{role}：没有写出产物（{path}）',
   'reason.badVerdict': '{role}：{path} 中缺少 VERDICT 或无效（应为：{values}）',
   'reason.stageGone': '继续：阶段 "{stage}" 已不存在于工厂 {factory} 中',

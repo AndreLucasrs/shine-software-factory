@@ -138,6 +138,7 @@ Built-in types: feature, sustentacao. Repo factories in <repo>/factory/factories
   'reason.worker': '{role}: worker {status}',
   'reason.readOnlyViolation': '{role} is read-only and changed the worktree: {files}',
   'reason.testsOnlyViolation': '{role} may only change tests and changed: {files}',
+  'reason.protectedTests': "{role} changed or deleted the reproducer's regression test: {files}",
   'reason.noArtifact': '{role}: the artifact was not written ({path})',
   'reason.badVerdict': '{role}: missing or invalid VERDICT in {path} (expected: {values})',
   'reason.stageGone': 'resume: stage "{stage}" no longer exists in factory {factory}',

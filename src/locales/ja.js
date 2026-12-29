@@ -137,6 +137,7 @@ FACTORY_UI_LANG、LC_ALL、LC_MESSAGES、LANG の順に見て、なければ英�
   'reason.worker': '{role}: worker {status}',
   'reason.readOnlyViolation': '{role} は読み取り専用ですが worktree を変更しました: {files}',
   'reason.testsOnlyViolation': '{role} はテストしか変更できませんが、次を変更しました: {files}',
+  'reason.protectedTests': '{role} が再現担当の回帰テストを変更または削除しました: {files}',
   'reason.noArtifact': '{role}: 成果物が書かれていません（{path}）',
   'reason.badVerdict': '{role}: {path} の VERDICT がないか不正です（期待値: {values}）',
   'reason.stageGone': '再開: ステージ "{stage}" はファクトリー {factory} にもうありません',
