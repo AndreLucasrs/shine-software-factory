@@ -141,19 +141,37 @@ factory/jobs/<id>/          (ignored by git)
 |---|---|
 | Agent loosens the gate | the gate always comes from the base branch; touching `factory/` fails it |
 | Reviewer edits code | worktree snapshot before/after each role; any change escalates |
-| Fake bugfix | the new test must fail on the base and pass on the job branch |
+| Fake bugfix | the reproducer's test must fail on the base and pass on the job branch |
+| Weakened regression test | its files and blobs go to `job.json` (`protectedTests`); a later change escalates (`discard` restores it); the gate runs exactly those |
 | Secrets | secrets in the diff fail the gate (the log shows only the file) |
 | Approving a red build | `APPROVE` after failed rounds turns into a decision for you |
 | Lost work | uncommitted work becomes a commit; `discard` keeps copies and a backup branch |
 | Two runs at once | a lock file per job; Ctrl-C leaves it `failed` and resumable |
-| Surprise pushes | PRs only with `--open-pr` (GitHub, GitLab, Azure DevOps; Bitbucket gets a link) |
+| Dead process | `job.process.heartbeatAt` every 30 s; `status`, `list --json` (`alive`) and the panel call a `running` job dead after 120 s |
+| Surprise pushes | PRs only with `--open-pr`, always as drafts (see below) |
+| Leaked tokens | API tokens come only from the environment; never logged, stored or shown in errors |
+
+Draft PRs with `--open-pr`:
+
+| Remote | How | Set |
+|---|---|---|
+| GitHub | `gh pr create --draft` | `gh` logged in |
+| GitLab (gitlab.com, self-hosted, or `FACTORY_PR_PROVIDER=gitlab`) | REST API, `Draft:` MR | `GITLAB_TOKEN` (or `CI_JOB_TOKEN`) |
+| GitLab, no token | `glab mr create --draft` | `glab` on PATH |
+| Azure DevOps | `az repos pr create --draft` | `az` logged in |
+| Bitbucket Cloud | REST API, `draft: true` | `BITBUCKET_TOKEN`, or `BITBUCKET_USERNAME` + `BITBUCKET_APP_PASSWORD` |
+| No credentials or CLI, other hosts | push + new-PR link (GitHub, GitLab, Bitbucket) | — |
+
+An open PR for the branch is returned instead of a new one.
 
 ## Known gaps
 
-- PRs and card comments on GitLab, Azure DevOps, Bitbucket and Jira are covered by tests only; GitHub was checked for real.
-- The builder could weaken the reproducer's test; reviewers look for it, the engine doesn't block it yet.
-- Orca doesn't document its JSON field names; the adapter reads the likely ones.
+| Gap | State |
+|---|---|
+| PRs and card comments on GitLab, Azure DevOps, Bitbucket, Jira | covered by tests only (fake CLIs and a fake `fetch`); no real run yet. GitHub was checked for real |
+| Orca JSON field names | undocumented by Orca; confirmed against Orca 1.4.326. A rename only touches `src/orca-adapter.js`, covered by `test/orca-contract.test.js` |
+| Runtime | needs Orca (the app running) and Node 24 |
 
 ## Tests
 
-`npm test` (Node 24): schema, plan, languages, the gate in temporary repos, and the engine driving a fake `orca` that behaves like the real one. Real runs on Orca covered feature, bugfix, `needs_info` → resume, a review round asking for changes, and an escalation answered in Orca.
+`npm test` (Node 24): schema, plan, languages, the gate in temporary repos, the Orca adapter against recorded 1.4.326 samples, the PR APIs with a fake `fetch`, and the engine driving a fake `orca` that answers like the real one. Real runs on Orca covered feature, bugfix, `needs_info` → resume, a review round asking for changes, and an escalation answered in Orca.
