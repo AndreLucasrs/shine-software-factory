@@ -1,0 +1,20 @@
+{
+  "name": "shine-software-factory",
+  "interface": {
+    "displayName": "Shine Software Factory"
+  },
+  "plugins": [
+    {
+      "name": "shine-software-factory",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

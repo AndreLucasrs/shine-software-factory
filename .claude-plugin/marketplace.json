@@ -1,0 +1,16 @@
+{
+  "name": "shine-software-factory",
+  "description": "Shine Software Factory: a card goes in, a draft PR comes out.",
+  "owner": {
+    "name": "Andre",
+    "url": "https://github.com/AndreLucasrs"
+  },
+  "plugins": [
+    {
+      "name": "shine-software-factory",
+      "source": "./",
+      "description": "A card or bug report becomes a draft PR: agents do each step on Orca orchestration or from any terminal or CI, a gate from the base branch decides, cross-model reviewers check, and you answer only the decisions.",
+      "version": "0.4.0"
+    }
+  ]
+}

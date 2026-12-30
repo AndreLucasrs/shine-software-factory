@@ -1,0 +1,28 @@
+{
+  "name": "shine-software-factory",
+  "version": "0.4.0",
+  "description": "A card or bug report becomes a draft PR: agents do each step on Orca orchestration or from any terminal or CI, a gate from the base branch decides, cross-model reviewers check, and you answer only the decisions.",
+  "author": {
+    "name": "Andre",
+    "url": "https://github.com/AndreLucasrs"
+  },
+  "homepage": "https://github.com/AndreLucasrs/shine-software-factory",
+  "repository": "https://github.com/AndreLucasrs/shine-software-factory",
+  "license": "MIT",
+  "keywords": [
+    "software-factory",
+    "ai-agents",
+    "orchestration",
+    "code-review",
+    "pull-request",
+    "orca"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Shine Software Factory",
+    "shortDescription": "A card goes in, a draft PR comes out",
+    "developerName": "Andre",
+    "category": "Developer Tools",
+    "websiteURL": "https://github.com/AndreLucasrs/shine-software-factory"
+  }
+}

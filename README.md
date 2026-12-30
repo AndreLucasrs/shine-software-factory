@@ -1,6 +1,6 @@
 # shine-software-factory
 
-English | [Português](README.pt-BR.md) · [Install](#install) · [Use](#use) · [Use cases](#use-cases) · [Agents](#agents) · [Reference](docs/reference.md) · [Job states](docs/reference.md#job-states) · [Safeguards](docs/reference.md#safeguards)
+English | [Português](README.pt-BR.md) · [Install](#install) · [Use](#use) · [Use cases](#use-cases) · [As a skill](#as-a-skill) · [Agents](#agents) · [Reference](docs/reference.md) · [Job states](docs/reference.md#job-states) · [Safeguards](docs/reference.md#safeguards)
 
 **A card goes in, a draft PR comes out.** Agents do each step inside [Orca](https://github.com/stablyai/orca) or straight from a terminal or CI, a script from your base branch decides if the code passes, and you only step in when a decision is needed.
 
@@ -63,7 +63,7 @@ Software Factory panel (hammer icon) → job → approve | reject | another-roun
 
 ![Job list and a pending decision in the Software Factory panel](docs/images/use-orca.png)
 
-**With Claude Code.** In an Orca terminal, ask Claude to use [skill/SKILL.md](skill/SKILL.md) (installed as a skill). It calls `factory plan`, `factory run` and `factory status`, and reports back.
+**With Claude Code.** In an Orca terminal, ask Claude to use [skills/software-factory/SKILL.md](skills/software-factory/SKILL.md) (installed as a skill). It calls `factory plan`, `factory run` and `factory status`, and reports back.
 
 ```text
 Use the software-factory skill: show the plan for a bugfix job from bug-slugify.md (do not run it), then the status of job bug-truncate.
@@ -75,6 +75,27 @@ Use the software-factory skill: show the plan for a bugfix job from bug-slugify.
 
 ```bash
 pi --skill path/to/skill --model <provider/id>
+```
+
+## As a skill
+
+The [skill](skills/software-factory/SKILL.md) lets your agent start, follow and report jobs. Install the CLI first (above), then:
+
+| Agent | Install |
+|---|---|
+| Claude Code | `/plugin marketplace add AndreLucasrs/shine-software-factory`, then `/plugin install shine-software-factory@shine-software-factory` |
+| Codex | `codex plugin marketplace add AndreLucasrs/shine-software-factory`, then install it from `/plugins` |
+| Gemini CLI | `gemini extensions install https://github.com/AndreLucasrs/shine-software-factory` |
+| Antigravity | `agy plugin install https://github.com/AndreLucasrs/shine-software-factory` |
+| Pi | `pi install git:github.com/AndreLucasrs/shine-software-factory` |
+| Cursor | from the Cursor marketplace |
+
+OpenCode reads the skill from its skills folder:
+
+```bash
+mkdir -p ~/.config/opencode/skills/software-factory
+curl -fsSL https://raw.githubusercontent.com/AndreLucasrs/shine-software-factory/main/skills/software-factory/SKILL.md \
+  -o ~/.config/opencode/skills/software-factory/SKILL.md
 ```
 
 ## Agents
