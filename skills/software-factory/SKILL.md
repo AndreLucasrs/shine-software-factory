@@ -1,17 +1,18 @@
 ---
 name: software-factory
-description: Runs a software factory job (feature or sustentacao/bugfix) on Orca orchestration with the `factory` CLI, and follows it to the decision. Use when asked to "run the factory", "factory", "build this card", "fix this bug through the factory", "open a maintenance job" (or the same in another language, e.g. "roda a fábrica"), or when a card/issue/bug report is pasted with a request to implement it. Works for any coordinator agent (Claude, Codex, Copilot, Cursor, Antigravity, OpenCode, Pi…) in an Orca chat or terminal, an Orca bot or an automation.
+description: Runs a software factory job (feature or sustentacao/bugfix) with the `factory` CLI, on Orca orchestration or with its local engine, and follows it to the decision. Use when asked to "run the factory", "factory", "build this card", "fix this bug through the factory", "open a maintenance job" (or the same in another language, e.g. "roda a fábrica"), or when a card/issue/bug report is pasted with a request to implement it. Works for any coordinator agent (Claude, Codex, Copilot, Cursor, Antigravity, OpenCode, Pi…) in an Orca chat or terminal, a plain terminal, CI or an automation.
 ---
 
-# Software factory on Orca
+# Software factory
 
 The work is done by the workers `factory` starts (one per stage, with the agent the factory defines). You only **start, follow and report**. Do not implement the card yourself.
 
 ## Before you start
 
-1. In Orca, orchestration must be enabled (Settings → Experimental); check with `orca status --json`. Outside Orca (plain terminal, CI) `factory` picks `--engine local` and starts each agent's CLI itself: `factory plan` must show a command for every role (otherwise pass `--agent role=<installed agent>`).
-2. The target repository must have the gate committed on the base branch: does `factory/checks.sh` exist? If not, run `factory init <repo>`, show what it detected and ask the person to commit (`factory init` never commits). Do not commit for them unless asked.
-3. Pick the type: `feature` (build something) or `sustentacao` (a bug: needs a regression test). `factory list` shows the types, including the repo's own in `factory/factories/`.
+1. The `factory` CLI (Node 24) must be on PATH. If `command -v factory` finds nothing, stop and ask the person to install it with `npm install -g github:AndreLucasrs/shine-software-factory`; do not install it yourself. The optional visual report needs `delivery-lens` too.
+2. In Orca, orchestration must be enabled (Settings → Experimental); check with `orca status --json`. Outside Orca (plain terminal, CI) `factory` picks `--engine local` and starts each agent's CLI itself: `factory plan` must show a command for every role (otherwise pass `--agent role=<installed agent>`).
+3. The target repository must have the gate committed on the base branch: does `factory/checks.sh` exist? If not, run `factory init <repo>`, show what it detected and ask the person to commit (`factory init` never commits). Do not commit for them unless asked.
+4. Pick the type: `feature` (build something) or `sustentacao` (a bug: needs a regression test). `factory list` shows the types, including the repo's own in `factory/factories/`.
 
 ## The card
 
