@@ -1,7 +1,7 @@
 {
   "name": "shine-software-factory",
-  "version": "0.4.0",
-  "description": "Agent-agnostic software factory on Orca orchestration: a card or bug report becomes a draft PR, with a gate from the base branch, cross-model reviewers and human decisions.",
+  "version": "0.4.1",
+  "description": "A card or bug report becomes a draft PR: coding agents (Pi, Claude, Codex, OpenCode…) do each step on Orca or from any terminal, a gate from the base branch decides, and a different model reviews.",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -12,7 +12,9 @@
   },
   "scripts": {
     "test": "node --test --test-concurrency=4 \"test/**/*.test.js\"",
-    "factory": "node bin/factory.js"
+    "factory": "node bin/factory.js",
+    "prepack": "node npm/readme.js pack",
+    "postpack": "node npm/readme.js restore"
   },
   "keywords": [
     "orca",
