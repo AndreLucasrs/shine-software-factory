@@ -9,7 +9,7 @@ The work is done by the workers `factory` starts (one per stage, with the agent 
 
 ## Before you start
 
-1. The `factory` CLI (Node 24) must be on PATH. If `command -v factory` finds nothing, stop and ask the person to install it with `npm install -g github:AndreLucasrs/shine-software-factory`; do not install it yourself. The optional visual report needs `delivery-lens` too.
+1. The `factory` CLI (Node 24) must be on PATH. If `command -v factory` finds nothing, stop and ask the person to install it with `npm install -g shine-software-factory`; do not install it yourself. The optional visual report needs `delivery-lens` too.
 2. In Orca, orchestration must be enabled (Settings → Experimental); check with `orca status --json`. Outside Orca (plain terminal, CI) `factory` picks `--engine local` and starts each agent's CLI itself: `factory plan` must show a command for every role (otherwise pass `--agent role=<installed agent>`).
 3. The target repository must have the gate committed on the base branch: does `factory/checks.sh` exist? If not, run `factory init <repo>`, show what it detected and ask the person to commit (`factory init` never commits). Do not commit for them unless asked.
 4. Pick the type: `feature` (build something) or `sustentacao` (a bug: needs a regression test). `factory list` shows the types, including the repo's own in `factory/factories/`.

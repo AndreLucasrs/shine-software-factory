@@ -1,6 +1,6 @@
 # shine-software-factory
 
-English | [Português](README.pt-BR.md) · [Install](#install) · [Use](#use) · [Use cases](#use-cases) · [As a skill](#as-a-skill) · [Agents](#agents) · [Reference](docs/reference.md) · [Job states](docs/reference.md#job-states) · [Safeguards](docs/reference.md#safeguards)
+English | [Português](README.pt-BR.md) · [npm](https://www.npmjs.com/package/shine-software-factory) · [Install](#install) · [Use](#use) · [Use cases](#use-cases) · [As a skill](#as-a-skill) · [Agents](#agents) · [Reference](docs/reference.md) · [Job states](docs/reference.md#job-states) · [Safeguards](docs/reference.md#safeguards)
 
 **A card goes in, a draft PR comes out.** Agents do each step inside [Orca](https://github.com/stablyai/orca) or straight from a terminal or CI, a script from your base branch decides if the code passes, and you only step in when a decision is needed.
 
@@ -29,8 +29,8 @@ flowchart LR
 ## Install
 
 ```bash
-npm install -g github:AndreLucasrs/shine-software-factory
-npm install -g github:AndreLucasrs/delivery-lens   # optional: visual report
+npm install -g shine-software-factory
+npm install -g delivery-lens   # optional: visual report
 ```
 
 Needs Node 24. On Orca: orchestration on (Settings → Experimental). Without Orca: the agents' CLIs ([engines](docs/reference.md#engines)).
@@ -87,8 +87,10 @@ The [skill](skills/software-factory/SKILL.md) lets your agent start, follow and 
 | Codex | `codex plugin marketplace add AndreLucasrs/shine-software-factory`, then install it from `/plugins` |
 | Gemini CLI | `gemini extensions install https://github.com/AndreLucasrs/shine-software-factory` |
 | Antigravity | `agy plugin install https://github.com/AndreLucasrs/shine-software-factory` |
-| Pi | `pi install git:github.com/AndreLucasrs/shine-software-factory` |
-| Cursor | from the Cursor marketplace |
+| Pi | `pi install npm:shine-software-factory` |
+| Cursor | Cursor marketplace (listing pending) |
+
+![Installing the plugin in Claude Code and in Antigravity](docs/images/use-agents.png)
 
 OpenCode reads the skill from its skills folder:
 
