@@ -1,6 +1,8 @@
-// npm and the Pi package gallery show a README from inside the package. npm always packs every
-// README.* file and may pick README.pt-BR.md, so while packing (prepack) this puts npm/README.md in
-// place of README.md and moves README.pt-BR.md aside; postpack puts both GitHub READMEs back.
+// npm and the Pi package gallery show the README of the published manifest. npm packs every README.*
+// file and reads the manifest README again *after* packing, so the swap has to last until the
+// publish is done: prepack puts npm/README.md in place of README.md and moves README.pt-BR.md aside;
+// postpublish puts both GitHub READMEs back. After a plain `npm pack` or a failed publish, run
+// `node npm/readme.js restore`.
 import { copyFileSync, renameSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
