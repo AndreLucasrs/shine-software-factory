@@ -1,6 +1,6 @@
 {
   "name": "shine-software-factory",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "A card or bug report becomes a draft PR: coding agents (Pi, Claude, Codex, OpenCode…) do each step on Orca or from any terminal, a gate from the base branch decides, and a different model reviews.",
   "type": "module",
   "license": "MIT",
@@ -44,7 +44,6 @@
     "gate",
     "skills",
     "README.md",
-    "README.pt-BR.md",
     "LICENSE",
     "docs",
     ".claude-plugin",

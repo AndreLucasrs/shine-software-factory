@@ -4,3 +4,4 @@ factory/jobs/
 .env
 .env.*
 .README.github.md
+.README.pt-BR.github.md
