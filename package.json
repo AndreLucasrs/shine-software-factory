@@ -3,7 +3,6 @@
   "version": "0.4.0",
   "description": "Agent-agnostic software factory on Orca orchestration: a card or bug report becomes a draft PR, with a gate from the base branch, cross-model reviewers and human decisions.",
   "type": "module",
-  "private": true,
   "license": "MIT",
   "bin": {
     "factory": "bin/factory.js"
