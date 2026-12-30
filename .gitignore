@@ -3,3 +3,4 @@ node_modules/
 factory/jobs/
 .env
 .env.*
+.README.github.md
