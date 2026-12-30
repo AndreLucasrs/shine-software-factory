@@ -1,6 +1,6 @@
 # shine-software-factory
 
-[English](README.md) | Português · [Instalação](#instalação) · [Uso](#uso) · [Casos de uso](#casos-de-uso) · [Como skill](#como-skill) · [Agentes](#agentes) · [Referência](docs/reference.md) · [Estados do job](docs/reference.md#job-states) · [Proteções](docs/reference.md#safeguards)
+[English](README.md) | Português · [npm](https://www.npmjs.com/package/shine-software-factory) · [Instalação](#instalação) · [Uso](#uso) · [Casos de uso](#casos-de-uso) · [Como skill](#como-skill) · [Agentes](#agentes) · [Referência](docs/reference.md) · [Estados do job](docs/reference.md#job-states) · [Proteções](docs/reference.md#safeguards)
 
 **Entra um card, sai uma PR em rascunho.** Agentes fazem cada etapa dentro do [Orca](https://github.com/stablyai/orca) ou direto de um terminal ou CI, um script do seu branch base decide se o código passa, e você só entra quando é preciso decidir.
 
@@ -29,8 +29,8 @@ flowchart LR
 ## Instalação
 
 ```bash
-npm install -g github:AndreLucasrs/shine-software-factory
-npm install -g github:AndreLucasrs/delivery-lens   # opcional: relatório visual
+npm install -g shine-software-factory
+npm install -g delivery-lens   # opcional: relatório visual
 ```
 
 Precisa de Node 24. No Orca: orquestração ligada (Settings → Experimental). Sem Orca: os CLIs dos agentes ([motores](docs/reference.md#engines)).
@@ -87,8 +87,10 @@ A [skill](skills/software-factory/SKILL.md) deixa o seu agente iniciar, acompanh
 | Codex | `codex plugin marketplace add AndreLucasrs/shine-software-factory` e depois instale em `/plugins` |
 | Gemini CLI | `gemini extensions install https://github.com/AndreLucasrs/shine-software-factory` |
 | Antigravity | `agy plugin install https://github.com/AndreLucasrs/shine-software-factory` |
-| Pi | `pi install git:github.com/AndreLucasrs/shine-software-factory` |
-| Cursor | pelo marketplace do Cursor |
+| Pi | `pi install npm:shine-software-factory` |
+| Cursor | marketplace do Cursor (em análise) |
+
+![Instalando o plugin no Claude Code e no Antigravity](docs/images/use-agents.png)
 
 O OpenCode lê a skill da pasta de skills dele:
 

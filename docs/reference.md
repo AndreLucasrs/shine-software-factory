@@ -150,7 +150,7 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - run: npm install -g github:AndreLucasrs/shine-software-factory @anthropic-ai/claude-code
+      - run: npm install -g shine-software-factory @anthropic-ai/claude-code
       - run: git config --global user.name factory && git config --global user.email factory@users.noreply.github.com
       - run: |
           printf '%s\n' "$CARD" > "$RUNNER_TEMP/card.md"
